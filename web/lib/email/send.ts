@@ -29,7 +29,8 @@ export async function sendMail(m: Mail): Promise<{ ok: boolean; error?: string }
   try {
     const { data, error } = await client().emails.send(
       { from: e.MAIL_FROM, to: [m.to], subject: m.subject, html: m.html, text: m.text, ...(e.MAIL_REPLY_TO ? { replyTo: e.MAIL_REPLY_TO } : {}) },
-      { idempotencyKey: m.idempotencyKey },
+      // Resend keys are account-wide: environments sharing one account must not collide.
+      { idempotencyKey: `${new URL(e.APP_URL).host}/${m.idempotencyKey}` },
     );
     const status = error ? 'failed' : 'sent';
     await db.from('email_log').upsert(
