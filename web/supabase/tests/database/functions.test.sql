@@ -2,7 +2,7 @@
 -- The race cases (two sessions) are in scripts/concurrency-check.sh.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(79);
+select plan(80);
 
 create temp table f as
 select
@@ -165,6 +165,9 @@ select ok((select text from public.activity_log where homeowner_id = (select oth
 update public.homeowners set monthly_due_centavos = 20000 where id = (select pending_hid2 from f);
 select is((select string_agg(effective_from::text || '=' || monthly_due_centavos, ',') from public.dues_rates where homeowner_id = (select pending_hid2 from f)),
           '1900-01-01=20000', 'a household with no bills yet simply takes the new rate');
+update public.homeowners set monthly_due_centavos = 25000 where id = (select other_hid from f);
+select is((select count(*)::int from public.dues_rates where homeowner_id = (select other_hid from f) and effective_from > public.current_period()), 0,
+          'setting the rate back cancels the pending change');
 
 /* ---------- resident: allowed and invalid input ---------- */
 select pg_temp.act_as((select maria_uid from f));
