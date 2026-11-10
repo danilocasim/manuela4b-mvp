@@ -50,6 +50,7 @@ after editing `lib/email/auth-templates.ts` with `pnpm email:templates`.
 | `RESEND_API_KEY`, `MAIL_FROM`, `MAIL_REPLY_TO`? | | `MAIL_FROM` = `Manuela 4B HOA <…>` |
 | `PAYMONGO_SECRET_KEY`, `PAYMONGO_WEBHOOK_SECRET`, `PAYMONGO_MODE`, `PAYMONGO_API_BASE` | | mode must match the key prefix |
 | `PAYMENT_OTP_PEPPER`, `AUTH_HASH_PEPPER`, `CRON_SECRET` | | 32+ random characters each |
+| `WEB_CONCURRENCY` | | optional; server processes started by `cluster.cjs` (default 1). Staging runs 4. |
 
 Never commit values. In Coolify they live on the app (and shared variables of the `staging` environment).
 
