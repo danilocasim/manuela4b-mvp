@@ -2,7 +2,7 @@
 -- The race cases (two sessions) are in scripts/concurrency-check.sh.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(74);
+select plan(79);
 
 create temp table f as
 select
@@ -62,7 +62,7 @@ select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
            where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute')
              and p.proname in ('create_payment_attempt', 'settle_payment_attempt', 'mark_attempt', 'expire_stale_attempts', 'record_equipment_refund',
-                               'next_ref', 'resolve_login_email', 'account_state', 'remaining_due', 'eq_committed', 'handle_new_user')), 0,
+                               'next_ref', 'resolve_login_email', 'account_state', 'remaining_due', 'eq_committed', 'handle_new_user', 'due_for', '_track_dues_rate')), 0,
           'payment settlement, refunds, numbering and login lookups are service-role only');
 
 select pg_temp.act_as((select maria_uid from f));
@@ -156,6 +156,15 @@ select is(pg_temp.outcome(format('select public.log_id_view(%s)', (select other_
           || pg_temp.outcome(format('select public.log_reminder(%s, ''Reminder sent'')', (select other_hid from f))) || pg_temp.outcome(format('select public.open_bills(%s)', (select other_hid from f))),
           'okokokok', 'officer logging and open_bills: allowed');
 reset role;
+
+/* ---------- rate history (D26): a changed rate starts next month ---------- */
+select is(public.due_for((select other_hid from f), public.current_period()), 25000::bigint, 'set_monthly_dues keeps this month at the rate it was billed at');
+select is(public.due_for((select other_hid from f), (public.current_period() + interval '1 month')::date), 30000::bigint, 'set_monthly_dues: the new rate starts next month');
+select is((select count(*)::int from public.open_bills((select other_hid from f)) where due_centavos <> 25000), 0, 'open months keep their billed rate');
+select ok((select text from public.activity_log where homeowner_id = (select other_hid from f) and type = 'rate' order by id desc limit 1) like '% from %', 'the rate log says when the change starts');
+update public.homeowners set monthly_due_centavos = 20000 where id = (select pending_hid2 from f);
+select is((select string_agg(effective_from::text || '=' || monthly_due_centavos, ',') from public.dues_rates where homeowner_id = (select pending_hid2 from f)),
+          '1900-01-01=20000', 'a household with no bills yet simply takes the new rate');
 
 /* ---------- resident: allowed and invalid input ---------- */
 select pg_temp.act_as((select maria_uid from f));

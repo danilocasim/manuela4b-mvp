@@ -7,8 +7,9 @@ import { Icon } from '@/components/icons';
 import { Avatar, Empty, Kpi, Notice, PageHead, Pager, paginate } from '@/components/ui';
 import { setMonthlyDues } from '@/lib/actions/admin';
 import { useAction, useData } from '@/lib/data/provider';
-import { DEFAULT_DUE, addressOf } from '@/lib/domain';
-import { peso, plural } from '@/lib/format';
+import { CUR, addMonths } from '@/lib/dates';
+import { DEFAULT_DUE, addressOf, dueFor, nextRate } from '@/lib/domain';
+import { fmtPeriod, fmtPeriodLong, peso, plural } from '@/lib/format';
 import { STREETS, type Street } from '@/lib/types';
 
 /** A17 — per-household rate manager with cross-page unsaved-change review. */
@@ -94,7 +95,10 @@ export default function DuesSettings() {
                         </Link>
                       </td>
                       <td className="hide-sm nowrap">{addressOf(h)}</td>
-                      <td className="t-num">{h.monthlyDue ? peso(h.monthlyDue) : <span className="muted">Exempt</span>}</td>
+                      <td className="t-num">
+                        {dueFor(h, CUR) ? peso(dueFor(h, CUR)) : <span className="muted">Exempt</span>}
+                        {nextRate(h) && <small className="muted">{`${nextRate(h)!.due ? peso(nextRate(h)!.due) : 'Exempt'} from ${fmtPeriod(nextRate(h)!.from)}`}</small>}
+                      </td>
                       <td>
                         <div className={changed ? 'input-wrap rate-input is-changed' : 'input-wrap rate-input'}>
                           <span className="input-prefix">₱</span>
@@ -179,7 +183,9 @@ export default function DuesSettings() {
                 </tbody>
               </table>
             </div>
-            <p className="small muted">Each change is logged on the household&apos;s activity history.</p>
+            <p className="small muted">
+              New rates start in {fmtPeriodLong(addMonths(CUR, 1))}. {fmtPeriodLong(CUR)} and earlier months keep the rate they were billed at. Each change is logged on the household&apos;s activity history.
+            </p>
           </div>
         </Dialog>
       )}

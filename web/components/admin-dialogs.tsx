@@ -3,7 +3,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { editPayment, recordPayment, sendReminder } from '@/lib/actions/admin';
 import { CUR, TODAY, monthsBetween } from '@/lib/dates';
-import { addressOf, homeowner, standing } from '@/lib/domain';
+import { addressOf, dueFor, homeowner, standing } from '@/lib/domain';
 import { METHOD_LABEL, fmtDate, fmtPeriod, fmtPeriodLong, peso, plural } from '@/lib/format';
 import { useAction, useData } from '@/lib/data/provider';
 import { STREETS, type Method } from '@/lib/types';
@@ -21,8 +21,10 @@ export function RecordPaymentDialog({ homeownerId, onClose, onRecorded }: { home
   const candidates = useMemo(
     () =>
       db.homeowners
-        .filter((h) => h.status === 'active' && !h.archived && h.monthlyDue > 0)
+        .filter((h) => h.status === 'active' && !h.archived)
         .map((h) => ({ h, s: standing(db, h) }))
+        // A household made exempt from next month can still owe earlier months.
+        .filter(({ h, s }) => h.monthlyDue > 0 || s.open.length > 0)
         .sort((a, b) => a.h.name.localeCompare(b.h.name)),
     [db],
   );
@@ -195,7 +197,7 @@ export function EditPaymentDialog({ paymentId, onClose }: { paymentId: number; o
     e.preventDefault();
     if (!Number.isFinite(amt) || amt < 0.01 || amt > 100000) return setError('Amount must be between ₱0.01 and ₱100,000.');
     if (!date || date > TODAY) return setError('Paid date cannot be in the future.');
-    if (db.payments.some((x) => x.id !== p.id && x.homeownerId === p.homeownerId && x.period === period && x.status === 'paid' && !x.archived && x.amount >= h.monthlyDue))
+    if (db.payments.some((x) => x.id !== p.id && x.homeownerId === p.homeownerId && x.period === period && x.status === 'paid' && !x.archived && x.amount >= dueFor(h, period)))
       return setError(`${fmtPeriod(period)} already has a full receipt for this household.`);
     if (!changes.length) return onClose();
     setError(null);

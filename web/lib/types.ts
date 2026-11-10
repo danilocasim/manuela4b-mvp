@@ -20,7 +20,10 @@ export interface Homeowner {
   username: string;
   email: string;
   contact: string;
+  /** Configured rate: the latest entry of `rates` (a change starts next month). */
   monthlyDue: number;
+  /** Rate history, oldest first; `from` is YYYY-MM ("1900-01" = since the first bill). */
+  rates: { from: string; due: number }[];
   status: HomeownerStatus;
   archived: boolean;
   prevStatus: HomeownerStatus | null;

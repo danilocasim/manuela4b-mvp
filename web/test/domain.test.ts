@@ -49,6 +49,15 @@ describe('pricing and money (P3.6)', () => {
   });
 });
 
+describe('rate history (D26)', () => {
+  it('bills each month at its own rate, so a raise never re-opens paid months', () => {
+    const h = { id: 1, status: 'active', duesStart: '2026-10', monthlyDue: 300, rates: [{ from: '1900-01', due: 250 }, { from: '2026-12', due: 300 }] } as Homeowner;
+    const db = { payments: [250, 250].map((amount, i) => ({ id: i + 1, homeownerId: 1, period: `2026-1${i}`, amount, status: 'paid', paidAt: `2026-1${i}-05`, time: '09:00' })) } as unknown as Db;
+    dates.setClock('2026-12-02T02:00:00Z'); // Dec 2 Manila
+    expect(bills(db, h).map((b) => `${b.period}:${b.due}:${b.status}`)).toEqual(['2026-10:250:paid', '2026-11:250:paid', '2026-12:300:due']);
+  });
+});
+
 describe('reservation slots from PostgREST', () => {
   it('reads a UTC tstzrange as Manila date and hours', () => {
     expect(parseSlot('["2026-11-21 06:00:00+00","2026-11-21 10:00:00+00")')).toEqual({ date: '2026-11-21', start: 14, end: 18 });

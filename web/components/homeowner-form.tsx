@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { saveHomeowner } from '@/lib/actions/admin';
 import { useAction, useData } from '@/lib/data/provider';
-import { CUR } from '@/lib/dates';
+import { CUR, addMonths } from '@/lib/dates';
 import { DEFAULT_DUE } from '@/lib/domain';
 import { fmtPeriodLong } from '@/lib/format';
 import { STREETS, type Homeowner, type HomeownerStatus } from '@/lib/types';
@@ -101,7 +101,11 @@ export function HomeownerForm({ existing }: { existing?: Homeowner }) {
         <section className="stack">
           <h2>Dues & status</h2>
           <div className="form-grid">
-            <Field label="Monthly due" error={errors.due} hint={`Default is ₱${DEFAULT_DUE}. Use ₱0 only for approved exemptions.`}>
+            <Field
+              label="Monthly due"
+              error={errors.due}
+              hint={`Default is ₱${DEFAULT_DUE}. Use ₱0 only for approved exemptions.${existing?.duesStart && existing.duesStart <= CUR ? ` A change starts in ${fmtPeriodLong(addMonths(CUR, 1))}; earlier months keep their rate.` : ''}`}
+            >
               {(p) => (
                 <div className="input-wrap">
                   <span className="input-prefix">₱</span>

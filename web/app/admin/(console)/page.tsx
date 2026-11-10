@@ -7,7 +7,7 @@ import { Icon } from '@/components/icons';
 import { StreetBoard } from '@/components/tiles';
 import { Avatar, Delta, Exact, Kpi, MethodBadge, PageHead } from '@/components/ui';
 import { CUR, TODAY, addDays, addMonths, diffDays, lastDay, minStr, monthsBetween } from '@/lib/dates';
-import { addressOf, bills, dueDateOf, facility, homeowner, standing, sum } from '@/lib/domain';
+import { addressOf, bills, dueDateOf, dueFor, facility, homeowner, standing, sum } from '@/lib/domain';
 import { METHOD_LABEL, fmtDateShort, fmtDayLong, fmtPeriod, fmtPeriodLong, fmtTimeRange, monthShort, num, peso, plural } from '@/lib/format';
 import { useData } from '@/lib/data/provider';
 
@@ -19,7 +19,7 @@ export default function Dashboard() {
   const d = useMemo(() => {
     const active = db.homeowners.filter((h) => h.status === 'active' && !h.archived);
     const pending = db.homeowners.filter((h) => h.status === 'pending').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    const billable = active.filter((h) => h.monthlyDue > 0 && h.duesStart);
+    const billable = active.filter((h) => h.duesStart && dueFor(h, CUR) > 0);
     const curOpen = billable
       .map((h) => ({ h, b: bills(db, h).find((b) => b.period === CUR) }))
       .filter((x) => x.b && x.b.remaining > 0);

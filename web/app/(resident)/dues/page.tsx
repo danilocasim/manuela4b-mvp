@@ -9,7 +9,8 @@ import { ReceiptDialog } from '@/components/receipt';
 import { LedgerLegend, MonthLedger } from '@/components/tiles';
 import { useToast } from '@/components/toast';
 import { Empty, MethodBadge, Notice, PageHead, Segmented, StatusPill } from '@/components/ui';
-import { me, standing, type Bill } from '@/lib/domain';
+import { CUR } from '@/lib/dates';
+import { dueFor, me, nextRate, standing, type Bill } from '@/lib/domain';
 import { METHOD_LABEL, fmtDate, fmtPeriod, fmtPeriodLong, peso, plural } from '@/lib/format';
 import { setMyReceiptArchived } from '@/lib/actions/resident';
 import { useAction, useData } from '@/lib/data/provider';
@@ -23,6 +24,7 @@ export default function ResidentDues() {
   const pay = usePayFlow();
   const h = me(db);
   const s = useMemo(() => standing(db, h), [db, h]);
+  const next = nextRate(h);
   const [payFor, setPayFor] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [view, setView] = useState<'active' | 'archived'>('active');
@@ -46,7 +48,7 @@ export default function ResidentDues() {
       <PageHead
         eyebrow="Dues"
         title="Dues & receipts"
-        lede={`${peso(h.monthlyDue)} per month, due every 10th. Pay one month at a time with GCash or Maya.`}
+        lede={`${peso(dueFor(h, CUR))} per month, due every 10th${next ? ` (${peso(next.due)} from ${fmtPeriodLong(next.from)})` : ''}. Pay one month at a time with GCash or Maya.`}
         actions={
           s.open.length > 0 && (
             <button type="button" className="btn btn-primary" onClick={() => setPayFor(s.open[0].period)}>

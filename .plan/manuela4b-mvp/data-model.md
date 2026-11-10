@@ -130,6 +130,7 @@ create view v_period_paid with (security_invoker = true) as
 - Archived payments **still count** toward `v_period_paid`; archiving only hides them.
 - `ADM-` numbers come from `receipt_counters` under `select … for update`.
 - `PM-` numbers are `PM-` + the last 8 characters of the checkout id, uppercased (the legacy rule). The unique index guarantees one receipt per checkout.
+- Rate history (D26, migration `20261111000100`): `dues_rates (homeowner_id, effective_from, monthly_due_centavos)`, primary key `(homeowner_id, effective_from)`. A trigger on `homeowners` keeps it: insert → one row from `1900-01-01`; a changed `monthly_due_centavos` → a row from **next month** (upserted), or a replaced single row while nothing has been billed yet (`dues_start` null or in the future). `due_for(homeowner, period)` returns the rate of one month; `remaining_due`, `open_bills` and the app's `bills()` use it, so a raise never re-opens months already billed. `homeowners.monthly_due_centavos` is the configured (latest) rate. RLS: select for admins and the household itself.
 
 ### 2.3 Facilities
 
@@ -303,7 +304,7 @@ All are `security definer`, `set search_path = public`, and begin with an explic
 | `approve_application(p_homeowner bigint)` | admin | homeowner pending, email confirmed | status → active, `dues_start` = first of the current month, stamps the application review, activity |
 | `record_admin_payment(p_homeowner, p_period, p_paid_on, p_method, p_reference, p_notes)` | admin | lock homeowner; period ≤ current month; remaining > 0; `paid_on ≤ today` | insert `ADM-` receipt, amount = remaining; activity |
 | `edit_payment(p_id, p_period, p_paid_on, p_amount, p_method, p_notes)` | admin | not `PM-`; not archived; 0.01–100 000 pesos | update with the diff stored in activity |
-| `set_monthly_dues(p_changes jsonb)` | admin | every value ≥ 0 | batch update + one activity row per change |
+| `set_monthly_dues(p_changes jsonb)` | admin | every value ≥ 0 | batch update + one activity row per change ("… from December 2026"); the new rate starts next month (D26) |
 | `set_homeowner_status(p_id, p_status)` / `archive_homeowner(p_id, p_archive bool)` | admin | — | status and prev_status. Reactivating with `set_homeowner_status` moves `dues_start` to the current month (prototype rule); archive and restore are visibility only and never touch `dues_start` (migration 0600). The app also bans or unbans the Auth user |
 | `create_reservation(p_facility, p_start timestamptz, p_end timestamptz, p_purpose)` | active resident | whole hours, 06:00–22:00 Manila, not in the past | priced from `facility_rates`; pending unpaid row; returns id and total |
 | `approve_reservation(p_id)` / `reject_reservation(p_id)` | admin | exclusion constraint | status change; conflict error → `slot_taken` |

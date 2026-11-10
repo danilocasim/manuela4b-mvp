@@ -42,12 +42,28 @@ export function paidPayments(db: Db, homeownerId: number): readonly Payment[] {
   return idx.get(homeownerId) ?? [];
 }
 
+/** The rate billed for one month: the latest history entry starting on or before it. */
+export function dueFor(h: Homeowner, period: string): number {
+  let due: number | undefined;
+  for (const r of h.rates ?? []) {
+    if (r.from > period) break;
+    due = r.due;
+  }
+  return due ?? h.monthlyDue;
+}
+
+/** A configured rate that starts after the current month ("₱300 from Dec 2026"), if any. */
+export function nextRate(h: Homeowner): { from: string; due: number } | null {
+  const last = h.rates?.at(-1);
+  return last && last.from > CUR ? last : null;
+}
+
 export function bills(db: Db, h: Homeowner): Bill[] {
   if (!h.duesStart || h.status === 'pending') return [];
   const paid: Record<string, number> = {};
   for (const p of paidPayments(db, h.id)) paid[p.period] = (paid[p.period] ?? 0) + p.amount;
   return monthsBetween(h.duesStart, CUR).map((period) => {
-    const due = h.monthlyDue;
+    const due = dueFor(h, period);
     const got = paid[period] ?? 0;
     const remaining = Math.max(0, due - got);
     let status: BillStatus;
@@ -99,7 +115,7 @@ export type BoardState = 'clear' | 'due' | 'behind' | 'critical' | 'inactive' | 
 
 export function boardState(db: Db, h: Homeowner): BoardState {
   if (h.status !== 'active') return 'inactive';
-  if (h.monthlyDue === 0) return 'exempt';
+  if (dueFor(h, CUR) === 0) return 'exempt';
   const s = standing(db, h);
   const prior = s.open.filter((b) => b.period !== CUR).length;
   if (prior >= 4) return 'critical';
@@ -291,7 +307,7 @@ export function timeline(db: Db, h: Homeowner): TimelineItem[] {
       id: 'e' + b.id,
       kind: 'booking',
       icon: 'package',
-      title: `Borrowed ${eqItemsLabel(b)}`,
+      title: `Booked ${eqItemsLabel(b)}`,
       detail: `${b.ref} · ${dateSpan(b.start, b.end)} · ${EQ_STATE_LABEL[b.state]} · ${b.total ? `${peso(b.total)} ${EQ_FINANCE_LABEL[b.finance].toLowerCase()}` : 'Free'}`,
       actor: 'Resident',
       at: b.requestedAt ?? `${b.createdAt}T08:00`,

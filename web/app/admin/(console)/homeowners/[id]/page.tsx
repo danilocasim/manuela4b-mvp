@@ -15,7 +15,7 @@ import { archiveHomeowner, resetTempPassword, setHomeownerStatus } from '@/lib/a
 import { saveHousehold } from '@/lib/actions/resident';
 import { useAction, useData } from '@/lib/data/provider';
 import { CUR } from '@/lib/dates';
-import { addressOf, homeowner, standing, timeline } from '@/lib/domain';
+import { addressOf, dueFor, homeowner, nextRate, standing, timeline } from '@/lib/domain';
 import { METHOD_LABEL, fmtDate, fmtPeriod, fmtPeriodLong, fmtRelative, peso, plural } from '@/lib/format';
 import type { Homeowner, Ownership, Person } from '@/lib/types';
 
@@ -76,7 +76,8 @@ export default function HomeownerProfile() {
               </span>
             )}
             <span>
-              <Icon name="receipt" /> {h.monthlyDue ? `${peso(h.monthlyDue)}/month from ${fmtPeriod(h.duesStart!)}` : 'Exempt from dues'}
+              <Icon name="receipt" /> {h.duesStart && dueFor(h, CUR) ? `${peso(dueFor(h, CUR))}/month from ${fmtPeriod(h.duesStart)}` : 'Exempt from dues'}
+              {nextRate(h) && ` · ${nextRate(h)!.due ? peso(nextRate(h)!.due) : 'exempt'} from ${fmtPeriod(nextRate(h)!.from)}`}
             </span>
           </div>
           <div className="contact-chips">

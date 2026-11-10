@@ -34,11 +34,15 @@ export function parseSlot(range: string): { date: string; start: number; end: nu
   return { date: a.date, start: Number(a.time.slice(0, 2)), end: endHour };
 }
 
-async function all(sb: SupabaseClient, table: string, select: string, order = 'id'): Promise<Row[]> {
+/** Every row of a table, paged by a unique ordering (single key or composite primary key). */
+async function all(sb: SupabaseClient, table: string, select: string, order: string | string[] = 'id'): Promise<Row[]> {
   const out: Row[] = [];
   const size = 1000;
+  const keys = typeof order === 'string' ? [order] : order;
   for (let from = 0; ; from += size) {
-    const { data, error } = await sb.from(table).select(select).order(order, { ascending: true }).range(from, from + size - 1);
+    let q = sb.from(table).select(select);
+    for (const k of keys) q = q.order(k, { ascending: true });
+    const { data, error } = await q.range(from, from + size - 1);
     if (error) throw new Error(`${table}: ${error.message}`);
     out.push(...((data ?? []) as unknown as Row[]));
     if (!data || data.length < size) return out;
@@ -54,7 +58,7 @@ async function signedUrls(bucket: string, paths: string[]): Promise<Map<string, 
   return map;
 }
 
-function mapHomeowner(h: Row, prof: Row | undefined, app: Row | undefined, members: Row[], photo: string | null, meId: number): Homeowner {
+function mapHomeowner(h: Row, prof: Row | undefined, app: Row | undefined, members: Row[], photo: string | null, meId: number, rates: Row[]): Homeowner {
   return {
     id: h.id,
     first: h.first_name,
@@ -66,6 +70,7 @@ function mapHomeowner(h: Row, prof: Row | undefined, app: Row | undefined, membe
     email: h.email ?? '',
     contact: h.contact ?? '',
     monthlyDue: peso(h.monthly_due_centavos),
+    rates: rates.map((r) => ({ from: r.effective_from.slice(0, 7), due: peso(r.monthly_due_centavos) })).sort((a, b) => a.from.localeCompare(b.from)),
     status: h.status,
     archived: !!h.archived_at,
     prevStatus: h.prev_status,
@@ -221,16 +226,17 @@ async function readCursor(sb: SupabaseClient, userId: string): Promise<string> {
 
 export async function loadAdminDb(s: SessionCtx): Promise<Db> {
   const sb = await createClient();
-  const [homeowners, profiles, applications, members, payments, reservations, equipment, bookings, items, announcements, feedback, photos, activity, cursor] = await Promise.all([
+  const [homeowners, profiles, applications, members, rates, payments, reservations, equipment, bookings, items, announcements, feedback, photos, activity, cursor] = await Promise.all([
     all(sb, 'homeowners', '*'),
     all(sb, 'profiles', 'id, homeowner_id, username, photo_path, role'),
     all(sb, 'applications', 'homeowner_id, id_front_path, id_back_path'),
     all(sb, 'household_members', 'homeowner_id, name, relation'),
+    all(sb, 'dues_rates', 'homeowner_id, effective_from, monthly_due_centavos', ['homeowner_id', 'effective_from']),
     all(sb, 'payments', 'id, homeowner_id, period, amount_centavos, method, source, status, paid_at, receipt_no, reference, notes, collector_name, archived_at, resident_archived_at'),
     all(sb, 'reservations', 'id, ref, homeowner_id, resident_name_snapshot, facility_id, slot, total_centavos, paid_centavos, paid_at, method, receipt_no, status, review, archived_at, created_at, purpose'),
     all(sb, 'equipment', '*'),
     all(sb, 'equipment_bookings', '*'),
-    all(sb, 'equipment_booking_items', 'booking_id, equipment_id, name_snapshot, qty, rate_centavos_snapshot', 'booking_id'),
+    all(sb, 'equipment_booking_items', 'booking_id, equipment_id, name_snapshot, qty, rate_centavos_snapshot', ['booking_id', 'equipment_id']),
     all(sb, 'announcements', '*'),
     all(sb, 'feedback', '*'),
     all(sb, 'feedback_photos', 'id, feedback_id, path, caption'),
@@ -240,6 +246,7 @@ export async function loadAdminDb(s: SessionCtx): Promise<Db> {
   const profByHome = new Map(profiles.filter((p) => p.homeowner_id).map((p) => [p.homeowner_id, p]));
   const appByHome = new Map(applications.map((a) => [a.homeowner_id, a]));
   const memByHome = groupBy(members, 'homeowner_id');
+  const ratesByHome = groupBy(rates, 'homeowner_id');
   const avatars = await signedUrls('avatars', [...profiles.map((p) => p.photo_path), s.photoPath ?? '']);
   const photoUrls = await signedUrls('incident-photos', photos.map((p) => p.path));
   const itemsBy = groupBy(items, 'booking_id');
@@ -247,7 +254,7 @@ export async function loadAdminDb(s: SessionCtx): Promise<Db> {
   return {
     homeowners: homeowners.map((h) => {
       const prof = profByHome.get(h.id);
-      return mapHomeowner(h, prof, appByHome.get(h.id), memByHome.get(h.id) ?? [], prof?.photo_path ? avatars.get(prof.photo_path) ?? null : null, 0);
+      return mapHomeowner(h, prof, appByHome.get(h.id), memByHome.get(h.id) ?? [], prof?.photo_path ? avatars.get(prof.photo_path) ?? null : null, 0, ratesByHome.get(h.id) ?? []);
     }),
     payments: payments.map(mapPayment),
     reservations: reservations.map(mapReservation),
@@ -274,16 +281,17 @@ export async function loadResidentDb(s: SessionCtx): Promise<Db> {
   const sb = await createClient();
   const me = s.homeownerId!;
   const today = manilaParts(serverNow().toISOString()).date;
-  const [home, members, application, payments, reservations, occupancy, equipment, bookings, items, commitments, announcements, feedback, photos, reminders, cursor] = await Promise.all([
+  const [home, members, rates, application, payments, reservations, occupancy, equipment, bookings, items, commitments, announcements, feedback, photos, reminders, cursor] = await Promise.all([
     sb.from('homeowners').select('*').eq('id', me).single(),
     all(sb, 'household_members', 'homeowner_id, name, relation'),
+    all(sb, 'dues_rates', 'homeowner_id, effective_from, monthly_due_centavos', ['homeowner_id', 'effective_from']),
     sb.from('applications').select('homeowner_id, id_front_path, id_back_path').eq('homeowner_id', me).maybeSingle(),
     all(sb, 'payments', 'id, homeowner_id, period, amount_centavos, method, source, status, paid_at, receipt_no, reference, notes, collector_name, archived_at, resident_archived_at'),
     all(sb, 'reservations', 'id, ref, homeowner_id, resident_name_snapshot, facility_id, slot, total_centavos, paid_centavos, paid_at, method, receipt_no, status, review, archived_at, created_at, purpose'),
     sb.rpc('get_occupancy', { p_from: today, p_to: new Date(Date.parse(today) + 200 * 864e5).toISOString().slice(0, 10) }),
     all(sb, 'equipment', '*'),
     all(sb, 'equipment_bookings', '*'),
-    all(sb, 'equipment_booking_items', 'booking_id, equipment_id, name_snapshot, qty, rate_centavos_snapshot', 'booking_id'),
+    all(sb, 'equipment_booking_items', 'booking_id, equipment_id, name_snapshot, qty, rate_centavos_snapshot', ['booking_id', 'equipment_id']),
     sb.rpc('get_equipment_commitments'),
     all(sb, 'announcements', '*'),
     all(sb, 'feedback', '*'),
@@ -345,7 +353,7 @@ export async function loadResidentDb(s: SessionCtx): Promise<Db> {
     }));
   const photosBy = groupBy(photos, 'feedback_id');
   return {
-    homeowners: [mapHomeowner(home.data, { username: s.username }, application.data ?? undefined, members, s.photoPath ? avatars.get(s.photoPath) ?? null : null, me)],
+    homeowners: [mapHomeowner(home.data, { username: s.username }, application.data ?? undefined, members, s.photoPath ? avatars.get(s.photoPath) ?? null : null, me, rates)],
     payments: payments.map(mapPayment),
     reservations: [...own, ...others],
     equipment: equipment.map(mapEquipment),

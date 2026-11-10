@@ -4,7 +4,7 @@
  * late when that date is after day 10. Later extra payments never move it.
  */
 import { CUR, DUE_DAY, TODAY, addDays, addMonths, datesBetween, diffDays, lastDay, maxStr, minStr, monthsBetween, pad, weekStart } from './dates';
-import { bills, facility, paidPayments, standing, sum } from './domain';
+import { bills, dueFor, facility, paidPayments, standing, sum } from './domain';
 import { METHOD_LABEL, fmtDateShort, fmtPeriod } from './format';
 import type { Db, EqBooking, FacilityId, FeedbackType, Homeowner, Street } from './types';
 import { STREETS } from './types';
@@ -34,17 +34,19 @@ export interface SettlementRow {
 function settlements(db: Db, hs: Homeowner[], fromPeriod: string, toPeriod: string): SettlementRow[] {
   const rows: SettlementRow[] = [];
   for (const h of hs) {
-    if (!h.duesStart || h.monthlyDue <= 0) continue;
+    if (!h.duesStart) continue;
     const pays = paidPayments(db, h.id)
       .filter((p) => p.paidAt)
       .sort((a, b) => (a.paidAt! + a.time).localeCompare(b.paidAt! + b.time));
     for (const period of monthsBetween(maxStr(h.duesStart, fromPeriod), toPeriod)) {
+      const due = dueFor(h, period);
+      if (due <= 0) continue;
       let cum = 0;
       let settledAt: string | null = null;
       for (const p of pays) {
         if (p.period !== period) continue;
         cum += p.amount;
-        if (cum >= h.monthlyDue) {
+        if (cum >= due) {
           settledAt = p.paidAt;
           break;
         }
@@ -223,7 +225,7 @@ export function buildReport(db: Db, f: ReportFilters): Report {
     return { label: g.label, households: xs.length, amount: sum(xs, (x) => x.balance) };
   });
   const unpaidTotal = sum(balances, (b) => b.balance);
-  const billable = activeHs.filter((h) => h.monthlyDue > 0 && h.duesStart && h.duesStart <= CUR);
+  const billable = activeHs.filter((h) => h.duesStart && h.duesStart <= CUR && dueFor(h, CUR) > 0);
   const curPaid = billable.filter((h) => (bills(db, h).find((b) => b.period === CUR)?.remaining ?? 1) === 0).length;
   const coverage = billable.length ? (curPaid / billable.length) * 100 : 0;
   const fourPlus = balances.filter((b) => b.open.filter((p) => p !== CUR).length >= 4).length;
