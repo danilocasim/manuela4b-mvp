@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as dates from '@/lib/dates';
-import { priceOf } from '@/lib/domain';
+import { bills, priceOf } from '@/lib/domain';
+import type { Db, Homeowner } from '@/lib/types';
 import { peso } from '@/lib/format';
 import { parseEnv } from '@/lib/env';
 import { parseSlot } from '@/lib/data/snapshot';
@@ -18,6 +19,22 @@ describe('Manila clock (P3.5)', () => {
     expect(dates.CUR).toBe('2026-11');
     dates.setClock('2026-11-30T16:00:00Z');
     expect(dates.CUR).toBe('2026-12');
+  });
+
+  it('turns the current month from "due" to "unpaid" when the Manila month ends', () => {
+    const h = { id: 1, status: 'active', duesStart: '2026-10', monthlyDue: 250 } as Homeowner;
+    const db = { payments: [{ id: 1, homeownerId: 1, period: '2026-10', amount: 250, status: 'paid', paidAt: '2026-10-05', time: '09:00' }] } as unknown as Db;
+    dates.setClock('2026-11-30T15:59:00Z'); // Nov 30, 23:59 Manila
+    expect(bills(db, h).map((b) => `${b.period}:${b.status}`)).toEqual(['2026-10:paid', '2026-11:due']);
+    dates.setClock('2026-11-30T16:00:00Z'); // Dec 1, 00:00 Manila
+    expect(bills(db, h).map((b) => `${b.period}:${b.status}`)).toEqual(['2026-10:paid', '2026-11:unpaid', '2026-12:due']);
+  });
+
+  it('treats the running Manila hour as past for reservations', () => {
+    dates.setClock('2026-11-10T06:30:00Z'); // 14:30 Manila
+    expect(dates.nowHour()).toBe(14);
+    dates.setClock('2026-11-10T07:00:00Z'); // 15:00 Manila
+    expect(dates.nowHour()).toBe(15);
   });
 });
 

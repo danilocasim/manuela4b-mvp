@@ -2,7 +2,7 @@
 -- Runs against the seeded local stack: `supabase test db`.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(31);
+select plan(46);
 
 create temp table ids as
 select
@@ -97,6 +97,79 @@ insert into public.payment_attempts (purpose, target_id, homeowner_id, amount_ce
 select 'dues', 202610, (select homeowner_id from public.profiles where id = uid_a), 25000, 'gcash', 'test', 'cs_pgtap_dues', uid_a from s;
 select is(public.settle_payment_attempt((select id from public.payment_attempts where checkout_id = 'cs_pgtap_dues'), '{"payment_id":"pay_c","method":"gcash"}')->>'reason', 'already_paid', 'a dues payment for a month the officer already settled goes to review, not the ledger');
 select is((select count(*)::int from public.payments where attempt_id = (select id from public.payment_attempts where checkout_id = 'cs_pgtap_dues')), 0, 'no receipt is created for the duplicate dues payment');
+
+/* ---------- signup trigger (P4.1) and a pending applicant (P4.5) ---------- */
+insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at, confirmation_token, recovery_token, email_change_token_new, email_change)
+values ('00000000-0000-0000-0000-000000000000', '00000000-0000-4000-a000-0000000000a1', 'authenticated', 'authenticated', 'applicant@test.local', '', now(), '{}',
+  '{"application": true, "username": "new.applicant", "first_name": "Nora", "last_name": "Applicant", "street": "Duhat", "house": "9", "contact": "0917 123 4567"}', now(), now(), '', '', '', '');
+select is((select p.role::text || '/' || h.status::text from public.profiles p join public.homeowners h on h.id = p.homeowner_id where p.id = '00000000-0000-4000-a000-0000000000a1'),
+  'resident/pending', 'a self-registration creates a resident profile and a pending homeowner');
+insert into public.applications (homeowner_id, user_id, id_front_path, id_back_path, terms_version, terms_accepted_at)
+select homeowner_id, id, id || '/front.png', id || '/back.png', 'test', now() from public.profiles where id = '00000000-0000-4000-a000-0000000000a1';
+select pg_temp.act_as('00000000-0000-4000-a000-0000000000a1');
+select is((select count(*)::int from public.applications), 1, 'a pending applicant sees only their own application');
+select is((select count(*)::int from public.payments) + (select count(*)::int from public.announcements) + (select count(*)::int from public.equipment), 0,
+  'a pending applicant sees no payments, announcements or equipment');
+reset role;
+
+/* ---------- RLS matrix (P4.5) ---------- */
+select is((select count(*)::int from information_schema.role_table_grants where grantee = 'anon' and table_schema = 'public'), 0, 'anon holds no privilege on any public table');
+select is((select count(*)::int from pg_policies where schemaname = 'public' and (coalesce(qual, '') || coalesce(with_check, '')) ilike '%user_metadata%'), 0, 'no policy reads user_metadata');
+
+create or replace function pg_temp.foreign_rows(p_hid bigint) returns int language plpgsql as $$
+declare t text; n int; total int := 0;
+begin
+  for t in select table_name from information_schema.columns where table_schema = 'public' and column_name = 'homeowner_id' loop
+    execute format('select count(*) from public.%I where homeowner_id is distinct from $1', t) into n using p_hid;
+    total := total + n;
+  end loop;
+  return total;
+end $$;
+select pg_temp.act_as((select maria_uid from ids));
+select is(pg_temp.foreign_rows((select maria_hid from ids)), 0, 'Maria sees no other household''s rows in any table that has a homeowner_id');
+reset role;
+
+select pg_temp.act_as((select other_uid from ids)); -- rodelocampo92: inactive household
+select is((select count(*)::int from public.payments) + (select count(*)::int from public.reservations) + (select count(*)::int from public.announcements), 0,
+  'an inactive household sees no payments, bookings or announcements');
+select throws_ok($$select public.create_reservation('court', public.manila_today() + 31, 8, 9, 'x', 'gcash')$$, '42501', 'not_active_resident', 'an inactive household cannot book');
+reset role;
+update public.homeowners set archived_at = now() where id = (select homeowner_id from public.profiles where id = (select uid_b from s));
+select pg_temp.act_as((select uid_b from s));
+select is((select count(*)::int from public.payments) + (select count(*)::int from public.announcements), 0, 'an archived household sees no payments or announcements');
+reset role;
+
+create temp table expected as
+select table_name::text as t, 0 as n from information_schema.role_table_grants
+where grantee = 'authenticated' and table_schema = 'public' and privilege_type = 'SELECT' and table_name <> 'notification_reads';
+do $$ declare r record; c int; begin
+  for r in select t from expected loop execute format('select count(*) from public.%I', r.t) into c; update expected set n = c where t = r.t; end loop;
+end $$;
+grant select on expected to authenticated;
+create or replace function pg_temp.officer_gaps() returns text language plpgsql as $$
+declare r record; c int; gaps text := '';
+begin
+  for r in select t, n from expected order by t loop
+    execute format('select count(*) from public.%I', r.t) into c;
+    if c <> r.n then gaps := gaps || r.t || ' '; end if;
+  end loop;
+  return gaps;
+end $$;
+select pg_temp.act_as('00000000-0000-4000-a000-0000000000ad');
+select is(pg_temp.officer_gaps(), '', 'an officer reads every row of every table granted to authenticated');
+
+/* ---------- append-only ledger (P4.2) ---------- */
+select throws_ok('delete from public.payments', '42501', null, 'even an officer cannot delete payments directly');
+select throws_ok('update public.activity_log set text = text', '42501', null, 'activity_log cannot be updated');
+select throws_ok('delete from public.activity_log', '42501', null, 'activity_log rows cannot be deleted');
+reset role;
+
+/* ---------- a rejected booking never holds the venue (P4.3); IR numbering (P4.4) ---------- */
+select lives_ok($$
+  insert into public.reservations (ref, homeowner_id, resident_name_snapshot, facility_id, venue, slot, total_centavos, paid_centavos, method, status, purpose)
+  select 'RSV-T003', (select maria_hid from ids), 'C', 'tennis', 'court', (select slot from public.reservations where ref = 'RSV-T001'), 40000, 40000, 'gcash', 'rejected', 'pgtap'
+$$, 'a rejected (even paid) booking never blocks the slot');
+select is(public.next_ref('IR', 2031), 'IR-2031-0002', 'IR references increase within a year');
 
 select * from finish();
 rollback;

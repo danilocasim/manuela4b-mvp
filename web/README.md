@@ -59,7 +59,8 @@ Never commit values. In Coolify they live on the app (and shared variables of th
 | Command | What it does |
 | --- | --- |
 | `pnpm typecheck`, `pnpm test` | TypeScript and Vitest (webhook signatures, settlement checks, checkout failure handling, Manila clock, pricing, env schema) |
-| `pnpm db:test` | pgTAP (`supabase/tests`): RLS isolation, occupancy constraint, last-unit equipment, ledger uniqueness, paid-slot conflicts |
+| `pnpm db:test` | pgTAP (`supabase/tests`): RLS matrix, every RPC (allowed / refused / invalid input), occupancy constraint, last-unit equipment, ledger uniqueness, paid-slot conflicts |
+| `bash scripts/concurrency-check.sh` | Two-session races on the local database: the last equipment unit, and overlapping paid court/tennis settlements |
 | `pnpm db:types` | Regenerates `lib/database.types.ts` from the local database. Run it after every migration; CI fails if the file is stale. RPC arguments that may be NULL go through `nullable()` (`lib/supabase/args.ts`). |
 | `pnpm db:seed:gen` | Regenerates `supabase/seed.sql` from `../prototype/lib/seed.ts` (local/staging only) |
 | `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… pnpm db:apply [--seed]` | Applies pending migrations to a self-hosted Supabase over HTTPS (Kong → postgres-meta). No SSH or public DB port needed. |

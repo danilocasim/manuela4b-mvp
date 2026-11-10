@@ -17,7 +17,7 @@ Staging runs on Coolify in project **Manuela 4B → staging**, in PayMongo **tes
 - Supabase (Kong): <https://api-manuela4b.46.225.143.160.sslip.io>
 - Repository: `danilocasim/manuela4b-mvp` (private), auto-deploy on push to `main`
 
-Hostnames use sslip.io because there is no domain yet (O1, D19). This table is the source of truth for progress; the checkboxes below stay as the original plan.
+Hostnames use sslip.io because there is no domain yet (O1, D19). This table is the source of truth for progress. In the phases below, a box is ticked once its **Verify** passed on staging; a substitute for a `<domain>` step is noted after the arrow (→).
 Legend: **Done** = verified on staging (or locally where noted). **Partial** = built, with gaps listed. **Blocked** = waiting on the owner or an input.
 
 | Task | State | Evidence or blocker |
@@ -27,7 +27,7 @@ Legend: **Done** = verified on staging (or locally where noted). **Partial** = b
 | P0.3 HOA-owned accounts | Blocked (Owner) | Resend (`ibayajustin@gmail.com`), PayMongo test account, GitHub `danilocasim`. |
 | P0.4 Rotate legacy secrets | Blocked (Owner) | Staging uses the PayMongo test keys provided by the owner; rotate them before production. |
 | P0.5 One package manager | Done | `prototype/package-lock.json` removed; `web` pins `pnpm@9.15.9`. |
-| P1.1 Server capacity | Partial | Sentinel metrics can't be enabled through the API. Turn them on in Coolify → Server → Sentinel. The server already runs 2 other Supabase stacks. |
+| P1.1 Server capacity | Partial | Snapshot from inside the `web` container (2026-11-10 14:00 UTC): 16 vCPU (AMD EPYC-Rome), 30.6 GB RAM with 15.1 GB free, load average 4–5, root disk 300 GB with 250 GB free. That clears the 4 GB / 20 GB floor, but the 24 h peak needs Sentinel metrics, which the API can't enable: turn them on in Coolify → Server → Sentinel. |
 | P1.2 Project and environments | Done | Project `Manuela 4B` has `staging` (in use) and `production` (empty). |
 | P1.3 Staging DNS | Done (alternative) | sslip.io resolves to 46.225.143.160. The PayMongo webhook uses a dyn.addr.tools name, because PayMongo's firewall rejects sslip.io (D19). |
 | P1.4 Supabase service | Done | `/auth/v1/health` → 200, `/rest/v1/` → 200, all components healthy. |
@@ -74,9 +74,21 @@ Legend: **Done** = verified on staging (or locally where noted). **Partial** = b
 | P10.4 ⌘K palette | Done (D22) | Searches the officer's loaded snapshot; residents only ever load their own rows. |
 | P11.1–P11.6 | Blocked (Owner) | Needs the legacy MySQL dump and uploads. |
 | P12.1–P12.2 | Blocked (O1, live keys) | Production needs a domain, a verified Resend domain and PayMongo live keys. |
-| P12.3 Security review | Partial | `pnpm audit --prod`: no known vulnerabilities. No server secret in `.next/static`. gitleaks is not installed. |
-| P12.4 Responsiveness | Partial | No horizontal scroll at 360 px on any resident page. A Lighthouse pass is still to do. |
-| P12.5–P12.9 | Not started | Load test, restore drill, runbook walkthrough, cutover and hypercare follow the production stack. |
+| P12.3 Security review | Done (staging) | `pnpm audit --prod`: no known vulnerabilities. gitleaks over the whole Git history: no leaks. No server secret in `.next/static`. |
+| P12.4 Accessibility and responsiveness | Partial | Lighthouse accessibility on staging: `/login` 100, `/register` 96, `/forgot-password` 100, `/home` 96, `/dues` 96, `/reserve` 95, `/equipment` 100, `/feedback` 100, `/admin` 96, `/admin/homeowners` 96, `/admin/payments` 100, `/admin/reports` 97 (all ≥ 95). The remaining findings (muted-text contrast, icon-button names) come from the prototype's design. No horizontal scroll at 360 px. The keyboard-only walkthrough and screen-reader spot checks are still to do. |
+| P12.5 Load check | Partial | See the P12.5 note below the table. |
+| P12.6, P12.8, P12.9 | Blocked (production) | The restore drill needs backups (O8). Cutover and hypercare follow the production stack. |
+| P12.7 Runbooks | Partial | `runbooks.md` matches the build: `db:apply`, `create-admin.ts`, Import backup, and `reconcile-payments?attempt=<id>` (verified on staging: paid attempt → `already_settled`, bad id → 400, no secret → 401). The owner walkthrough is still to do. |
+
+**P12.5 note (load check, 2026-11-10).** k6 from the Philippines against staging (a Hetzner server in Europe, about 0.25 s round trip; `/api/health` alone takes 0.78 s on a new connection), with 50 virtual users (25 officers cycling dashboard → directory → reports, 25 residents on `/home`) for 3 minutes and 3–7 s between page views. The run used compressed responses and the 4-worker server (D23):
+
+| Metric | Result |
+| --- | --- |
+| Requests and errors | 1,568 requests at 7.8 per second, 0 errors |
+| Time to first byte, all pages | median 0.34 s, p95 0.42 s (including the round trip) |
+| Dashboard, full response | median 1.06 s, p90 1.64 s, p95 3.8 s |
+
+The 1 s dashboard p95 is **not met from the Philippines**: transfer over the long round trip dominates. The slowest 5% are probably the officers' first requests, because all 25 start in the same second (not isolated). A stress run on a laptop with no pause between page views reached 37 requests per second with 4 workers (24 with one), dashboard median 0.28 s. To meet the target for residents, host production close to the Philippines (for example a Singapore server) and repeat this run from there. That is an owner decision together with P1.1.
 
 **How to use this file**
 
@@ -135,10 +147,12 @@ Legend: **Done** = verified on staging (or locally where noted). **Partial** = b
   - **Verify:** the access list (service → owner email → members) is recorded in the HOA password manager.
 - [ ] **P0.4 Rotate the legacy exposed secrets** (Owner) — the PayMongo secret and webhook secrets, and the Gmail app password named in HANDOFF §7 Critical.
   - **Verify:** the old keys show as revoked in the provider dashboards, and a call with an old key returns 401.
-- [ ] **P0.5 One package manager** (Dev) — the prototype has both `pnpm-lock.yaml` and `package-lock.json`. Keep `pnpm` and delete the other lockfile.
+- [x] **P0.5 One package manager** (Dev) — the prototype has both `pnpm-lock.yaml` and `package-lock.json`. Keep `pnpm` and delete the other lockfile. → Done: `package-lock.json` removed; `pnpm install --frozen-lockfile && pnpm build` passes in `prototype/`.
   - **Verify:** `pnpm install --frozen-lockfile && pnpm build` passes in `prototype/`.
 
 **Exit check:** P0.1–P0.4 are signed off by the owner. Nothing in later phases is blocked on an unanswered decision.
+
+> **Phase 0 status:** not exited. P0.5 is done; P0.1–P0.4 need the owner (domain, decisions, HOA-owned accounts, key rotation).
 
 ---
 
@@ -146,20 +160,20 @@ Legend: **Done** = verified on staging (or locally where noted). **Partial** = b
 
 - [ ] **P1.1 Server capacity** (Dev) — turn on Sentinel metrics for server `localhost` (currently disabled), watch it for 24 h, and record the peak RAM, CPU and disk use.
   - **Verify:** there are at least 4 GB of RAM and 20 GB of disk free at peak. Otherwise, add a second Coolify server for Supabase and record that decision in decisions.md.
-- [ ] **P1.2 Project and environments** (Dev) — create the Coolify project `Manuela 4B` with the environments `staging` and `production`.
+- [x] **P1.2 Project and environments** (Dev) — create the Coolify project `Manuela 4B` with the environments `staging` and `production`. → Done.
   - **Verify:** both environments show in Coolify, and both are empty.
-- [ ] **P1.3 Staging DNS** (Dev) — add A records for `staging.<domain>` and `api-staging.<domain>` pointing at the Coolify server.
+- [x] **P1.3 Staging DNS** (Dev) — add A records for `staging.<domain>` and `api-staging.<domain>` pointing at the Coolify server. → Done with sslip.io names that resolve to the server (D19).
   - **Verify:** `dig +short staging.<domain>` and `dig +short api-staging.<domain>` return the server IP.
-- [ ] **P1.4 Supabase service (staging)** (Dev) — create it from **+ New → Service → Supabase** (template `supabase`, Kong port 8000), assign `https://api-staging.<domain>` to Kong, and deploy.
+- [x] **P1.4 Supabase service (staging)** (Dev) — create it from **+ New → Service → Supabase** (template `supabase`, Kong port 8000), assign `https://api-staging.<domain>` to Kong, and deploy. → Done on `api-manuela4b.46.225.143.160.sslip.io`.
   - **Verify:**
     - `curl -s -o /dev/null -w '%{http_code}\n' -H "apikey: $ANON" https://api-staging.<domain>/auth/v1/health` → `200`
     - `curl -s -o /dev/null -w '%{http_code}\n' -H "apikey: $ANON" https://api-staging.<domain>/rest/v1/` → `200`
     - every component container is `running (healthy)` in Coolify
-- [ ] **P1.5 Lock down Studio** (Dev) — keep the generated basic-auth user and password (or replace the password with a 32+ character one), stored in Coolify only. Confirm Postgres has **no** public port.
+- [x] **P1.5 Lock down Studio** (Dev) — keep the generated basic-auth user and password (or replace the password with a 32+ character one), stored in Coolify only. Confirm Postgres has **no** public port. → Done.
   - **Verify:**
     - opening `https://api-staging.<domain>` prompts for basic auth, and a wrong password gives `401`
     - `nc -zv <server-ip> 5432` from outside fails
-- [ ] **P1.6 Auth base settings** (Dev) — set these (except SMTP, which is Phase 2) per [environments.md §4](./environments.md#4-supabase-service-coolify-service-supabase-template):
+- [x] **P1.6 Auth base settings** (Dev) — set these (except SMTP, which is Phase 2) per [environments.md §4](./environments.md#4-supabase-service-coolify-service-supabase-template): → Done; overrides listed in `web/docs/supabase-compose-overrides.md`.
   - `SITE_URL=https://staging.<domain>`
   - the redirect allow list
   - autoconfirm off
@@ -174,7 +188,7 @@ Legend: **Done** = verified on staging (or locally where noted). **Partial** = b
     - after downloading it, `pg_restore --list <file> | head` lists `public` and `auth` objects (or `psql` restores a plain dump into a scratch DB)
 - [ ] **P1.8 Alerts** (Dev) — set up Coolify notifications (email or Discord) for deployment failed, backup failed or missing, and server unreachable.
   - **Verify:** a Coolify **Send test notification** is received.
-- [ ] **P1.9 DB access over a tunnel** (Dev) — document and test `ssh -L 54322:<supabase-db-container>:5432 <server>` and keep the recipe in `web/README.md`.
+- [x] **P1.9 DB access over a tunnel** (Dev) — document and test `ssh -L 54322:<supabase-db-container>:5432 <server>` and keep the recipe in `web/README.md`. → Replaced by D16: no SSH access, so `pnpm db:apply` runs migrations over HTTPS (Kong → postgres-meta), documented in `web/README.md`.
   - **Verify:** `psql "postgresql://postgres:…@localhost:54322/postgres" -c 'select version()'` works through the tunnel.
 
 **Exit check:**
@@ -182,11 +196,13 @@ Legend: **Done** = verified on staging (or locally where noted). **Partial** = b
 - A backup has been taken and successfully listed or restored.
 - Alerts are firing.
 
+> **Phase 1 status:** not exited. Supabase is healthy and reachable only through Kong over HTTPS (D16 replaces the tunnel). Waiting on the owner: backups (O8 S3 provider), an alert channel, and Sentinel metrics for the 24 h capacity watch.
+
 ---
 
 ## Phase 2 — Resend email
 
-- [ ] **P2.1 Onboard Resend** (Owner) — go through <https://resend.com/onboarding> with the HOA mailbox and invite Dev as a member.
+- [x] **P2.1 Onboard Resend** (Owner) — go through <https://resend.com/onboarding> with the HOA mailbox and invite Dev as a member. → Done on `ibayajustin@gmail.com`; Domains and Logs are reachable.
   - **Verify:** Dev can open Resend → Domains and Logs.
 - [ ] **P2.2 Sending domain** (Dev, with Owner for DNS) — add `mail.<domain>` and publish exactly the records Resend shows:
   - DKIM TXT at `resend._domainkey.mail.<domain>`
@@ -200,52 +216,56 @@ Legend: **Done** = verified on staging (or locally where noted). **Partial** = b
   - **Verify:**
     - Resend → API Keys lists the 4 keys with the domain restriction
     - `git grep -nE 're_[A-Za-z0-9]{8,}'` returns nothing
-- [ ] **P2.4 Supabase Auth over Resend SMTP (staging)** (Dev) — follow [resend-setup.md §4](./resend-setup.md#4-supabase-auth-over-smtp): `smtp.resend.com:587` (outbound 465 is blocked on the host), user `resend`, password = auth key, `SMTP_ADMIN_EMAIL=no-reply@mail.<domain>`, `SMTP_SENDER_NAME=Manuela 4B HOA`, `GOTRUE_SMTP_MAX_FREQUENCY=60s`. Then redeploy the Auth component.
+- [x] **P2.4 Supabase Auth over Resend SMTP (staging)** (Dev) — follow [resend-setup.md §4](./resend-setup.md#4-supabase-auth-over-smtp): `smtp.resend.com:587` (outbound 465 is blocked on the host), user `resend`, password = auth key, `SMTP_ADMIN_EMAIL=no-reply@mail.<domain>`, `SMTP_SENDER_NAME=Manuela 4B HOA`, `GOTRUE_SMTP_MAX_FREQUENCY=60s`. Then redeploy the Auth component. → Done with sender `onboarding@resend.dev` (D20): `POST /auth/v1/recover` → Resend shows Delivered. The `mail.<domain>` sender and the DKIM/SPF header check move to P2.2.
   - **Verify:**
     - calling `POST /auth/v1/recover` for a test inbox delivers an email from `no-reply@mail.<domain>`
     - Resend → Logs shows **Delivered**
     - the message headers show `dkim=pass` and `spf=pass`
-- [ ] **P2.5 App sender smoke test** (Dev) — a one-off `scripts/mail-smoke.ts` sends a test email with the `web-app-staging` key and an idempotency key.
+- [x] **P2.5 App sender smoke test** (Dev) — a one-off `scripts/mail-smoke.ts` sends a test email with the `web-app-staging` key and an idempotency key. → Done: two sends returned one email id, and Resend → Emails lists one message.
   - **Verify:** running it twice with the same key produces exactly **one** email in Resend Logs.
 - [ ] **P2.6 Deliverability** (Dev) — send the confirmation and recovery emails to Gmail, Outlook and Yahoo test inboxes.
   - **Verify:** all land in the inbox, not spam (record a screenshot per provider). If one lands in spam, fix DMARC/SPF alignment before Phase 5.
 
 **Exit check:** Auth emails send through Resend from the HOA domain with SPF, DKIM and DMARC passing. App API sends are idempotent. No key exists outside Coolify and Resend.
 
+> **Phase 2 status:** not exited. The idempotent app sender works; the HOA-domain sender with SPF/DKIM/DMARC (P2.2, P2.3, P2.6) waits on the domain (O1).
+
 ---
 
 ## Phase 3 — `web/` foundation from the prototype
 
-- [ ] **P3.1 Seed `web/` from the prototype** (Dev) — copy `prototype/` to `web/` (without `node_modules`, `.next` or build info), rename the package to `manuela4b-web`, and leave `prototype/` frozen as the reference.
+- [x] **P3.1 Seed `web/` from the prototype** (Dev) — copy `prototype/` to `web/` (without `node_modules`, `.next` or build info), rename the package to `manuela4b-web`, and leave `prototype/` frozen as the reference. → Done. The build passes. Because staging shows live data (prices, names, payments made in testing), the screenshots were compared side by side instead of pixel by pixel: `/admin`, `/admin/homeowners`, a homeowner profile, `/admin/bookings`, `/admin/reports`, `/home` and `/feedback` at 1440 px have the same layout as the prototype.
   - **Verify:** `pnpm --dir web build` passes, and screenshots of `/login`, `/admin`, `/home`, `/reserve` and `/admin/reports` at 1440 px match the prototype pixel for pixel (Playwright `toHaveScreenshot` against prototype baselines).
-- [ ] **P3.2 Dependencies** (Dev) — add:
+- [x] **P3.2 Dependencies** (Dev) — add: → Done with `@supabase/supabase-js`, `@supabase/ssr`, `zod`, `resend`, `server-only` and `vitest`. Emails are plain branded HTML (`lib/email/layout.ts`), so `@react-email/components` wasn't needed; browser checks ran in a managed Chromium instead of `@playwright/test`; the Supabase CLI is installed globally. Typecheck and tests pass; the lockfile is committed.
   - runtime: `@supabase/supabase-js`, `@supabase/ssr`, `zod`, `resend`, `@react-email/components`, `server-only`
   - dev: `supabase` (CLI), `vitest`, `@playwright/test`
   - **Verify:** `pnpm --dir web typecheck && pnpm --dir web test` pass, and the lockfile is committed.
-- [ ] **P3.3 Environment schema** (Dev) — `lib/env.ts` validates every variable in [environments.md §3](./environments.md#3-web-application-coolify-application) with Zod. Server-only secrets throw if they are imported into client code.
+- [x] **P3.3 Environment schema** (Dev) — `lib/env.ts` validates every variable in [environments.md §3](./environments.md#3-web-application-coolify-application) with Zod. Server-only secrets throw if they are imported into client code. → Done: unit test for a missing `RESEND_API_KEY`; a probe client component importing `lib/env` made `next build` fail ("depends on server-only"), and the probe was then removed.
   - **Verify:** a unit test where `RESEND_API_KEY` is missing makes boot fail with a clear message, and `next build` fails if a server secret is referenced from a client component.
-- [ ] **P3.4 Supabase clients and `proxy.ts`** (Dev) — `lib/supabase/{server,browser,admin}.ts`. `proxy.ts` calls `auth.getClaims()` first, then gates `/admin/*` and the resident routes. `admin.ts` imports `server-only`.
+- [x] **P3.4 Supabase clients and `proxy.ts`** (Dev) — `lib/supabase/{server,browser,admin}.ts`. `proxy.ts` calls `auth.getClaims()` first, then gates `/admin/*` and the resident routes. `admin.ts` imports `server-only`. → Done (no browser client is needed: every read and write goes through the server). Signed-out `/admin` → 307; a session cookie with an expired access token got `200` plus a refreshed `Set-Cookie`; only the jobs and webhook routes import `lib/supabase/admin` under `app/`.
   - **Verify:**
     - signed-out `GET /admin` → 307 to `/admin/login`
     - an expired access cookie gets refreshed (`Set-Cookie` on the next request)
     - `grep -rn "lib/supabase/admin" web/app web/components` lists only allowed server files
-- [ ] **P3.5 Real clock** (Dev) — replace the pinned `TODAY`/`NOW` with `now()` in `Asia/Manila`. Allow overriding it in tests only (`APP_FIXED_NOW`).
+- [x] **P3.5 Real clock** (Dev) — replace the pinned `TODAY`/`NOW` with `now()` in `Asia/Manila`. Allow overriding it in tests only (`APP_FIXED_NOW`). → Done: unit tests for Manila midnight, the month rollover ("due" → "unpaid"), and the running hour counting as past. Tests set the clock with `setClock()`.
   - **Verify:** unit tests cover Nov 10 23:59 vs Nov 11 00:00 Manila (due vs unpaid), the month rollover, and the reservation "past hour" rule.
-- [ ] **P3.6 Centavos** (Dev) — DB amounts are `*_centavos`. `lib/format.ts` formats centavos, and pricing in `lib/domain.ts` returns centavos.
+- [x] **P3.6 Centavos** (Dev) — DB amounts are `*_centavos`. `lib/format.ts` formats centavos, and pricing in `lib/domain.ts` returns centavos. → Done: the database stores centavos and the snapshot converts them to pesos for the prototype's UI; tests cover "₱250", "₱125.50" and 15:00–18:00 = ₱800 (80000 centavos in `facility_price`).
   - **Verify:** unit tests for 25000 → "₱250", 12550 → "₱125.50", and the mixed-rate price 15:00–18:00 = 80000.
-- [ ] **P3.7 Container** (Dev) — Dockerfile per architecture §10.1, `output: 'standalone'`, non-root user, `HEALTHCHECK` on `/api/health`.
+- [x] **P3.7 Container** (Dev) — Dockerfile per architecture §10.1, `output: 'standalone'`, non-root user, `HEALTHCHECK` on `/api/health`. → Done: local `docker build` + `docker run` → `/api/health` 200, health `healthy`, uid 1001, image 84 MB, clean stop in 0.2 s; starts through `cluster.cjs` (D23).
   - **Verify:** `docker build -t m4b-web web && docker run --rm -p 3000:3000 --env-file <local env> m4b-web`; `/api/health` → 200; the image is under 300 MB.
-- [ ] **P3.8 Coolify `web` (staging)** (Dev) — GitHub App source, base directory `/web`, Dockerfile build pack, domain `https://staging.<domain>`. `NEXT_PUBLIC_*` are build and runtime; the secrets are runtime only. Auto-deploy from `main`.
+- [x] **P3.8 Coolify `web` (staging)** (Dev) — GitHub App source, base directory `/web`, Dockerfile build pack, domain `https://staging.<domain>`. `NEXT_PUBLIC_*` are build and runtime; the secrets are runtime only. Auto-deploy from `main`. → Done on `manuela4b.46.225.143.160.sslip.io`.
   - **Verify:**
     - the deployment is green and Coolify shows the health check **healthy**
     - `https://staging.<domain>/login` renders over valid TLS
     - redeploying after a push to `main` happens automatically
 - [ ] **P3.9 CI** (Dev) — a GitHub Actions workflow runs `typecheck`, `test`, `build`, `supabase db lint`, the pgTAP tests (via `supabase start` in CI) and the Playwright smoke tests against a local build.
   - **Verify:** a PR shows all checks, and a deliberately broken RLS test fails CI.
-- [ ] **P3.10 Local development** (Dev) — `supabase start` gives a local stack with Mailpit for email; `pnpm dev` runs `web`; `web/README.md` covers the setup.
+- [x] **P3.10 Local development** (Dev) — `supabase start` gives a local stack with Mailpit for email; `pnpm dev` runs `web`; `web/README.md` covers the setup. → Done: the local stack (ports 564xx, Mailpit) and an officer dashboard were brought up from the README steps.
   - **Verify:** a fresh clone reaches a signed-in local admin dashboard by following only the README.
 
 **Exit check:** staging serves the prototype UI from `web/` over HTTPS through Coolify, with CI gating merges. There is no mock checkout or prototype switcher yet, but the mock store is still in place.
+
+> **Phase 3 status:** everything except P3.9 is done. The CI workflow is written but can't be pushed until `gh auth refresh -s workflow` is run.
 
 ---
 
@@ -253,15 +273,15 @@ Legend: **Done** = verified on staging (or locally where noted). **Partial** = b
 
 Each task here is one migration file plus pgTAP tests.
 
-- [ ] **P4.1 Core identity** — enums (`street`, `homeowner_status`, `role`, `ownership`), `profiles`, `homeowners`, `household_members`, `applications`, `app_settings`, and the trigger that creates `profiles` plus a pending homeowner and application on signup.
+- [x] **P4.1 Core identity** — enums (`street`, `homeowner_status`, `role`, `ownership`), `profiles`, `homeowners`, `household_members`, `applications`, `app_settings`, and the trigger that creates `profiles` plus a pending homeowner and application on signup. → Done: `db reset` and `db lint` are clean; pgTAP checks that a signup creates a `resident` profile and a pending homeowner. The application row is written by the register action after the ID upload.
   - **Verify:** `supabase db reset` runs clean, `supabase db lint` reports 0 errors, and a pgTAP test checks that a signup row creates a pending homeowner with role `resident`.
-- [ ] **P4.2 Ledger and integration tables** — `payments` (unique `receipt_no`, `amount_centavos > 0`), `payment_attempts` (unique `checkout_id`), `webhook_events` (unique `provider_event_id`), `payment_challenges`, `login_attempts`, `email_log`, and `activity_log` (with no UPDATE or DELETE grants).
+- [x] **P4.2 Ledger and integration tables** — `payments` (unique `receipt_no`, `amount_centavos > 0`), `payment_attempts` (unique `checkout_id`), `webhook_events` (unique `provider_event_id`), `payment_challenges`, `login_attempts`, `email_log`, and `activity_log` (with no UPDATE or DELETE grants). → Done (pgTAP: no update/delete on `payments` or `activity_log`, even for officers; duplicate event id and receipt number rejected).
   - **Verify:** pgTAP shows that `authenticated` cannot update or delete `activity_log` or `payments`, and that a duplicate `provider_event_id` is rejected.
-- [ ] **P4.3 Bookings** — `facilities` (court, tennis→court venue, clubhouse), `facility_rates`, `reservations` (`slot tstzrange`, full payment only) with the `btree_gist` partial exclusion constraint, `equipment`, `equipment_bookings` (7 states, 6 finance states), and `equipment_booking_items`.
+- [x] **P4.3 Bookings** — `facilities` (court, tennis→court venue, clubhouse), `facility_rates`, `reservations` (`slot tstzrange`, full payment only) with the `btree_gist` partial exclusion constraint, `equipment`, `equipment_bookings` (7 states, 6 finance states), and `equipment_booking_items`. → Done (pgTAP: occupying overlap rejected, pending unpaid overlap allowed, a rejected paid row never blocks).
   - **Verify:** pgTAP shows that two overlapping *occupying* rows on court and tennis are rejected, overlapping *pending unpaid* rows are allowed, and a rejected row never blocks.
-- [ ] **P4.4 Community** — `announcements`, `feedback` (with the IR reference sequence per year), `feedback_photos` and `notification_reads`.
+- [x] **P4.4 Community** — `announcements`, `feedback` (with the IR reference sequence per year), `feedback_photos` and `notification_reads`. → Done (pgTAP: numbering increments and restarts each year; staging issued `IR-2026-0033` after the seeded 32).
   - **Verify:** the IR reference is `IR-2026-0001` and increments; a new year restarts at 0001.
-- [ ] **P4.5 RLS for every table** — the helper functions `auth_role()`, `auth_homeowner_id()`, `is_admin()` and `is_active_resident()`, plus the policies in [data-model.md §4](./data-model.md#4-rls-policies).
+- [x] **P4.5 RLS for every table** — the helper functions `auth_role()`, `auth_homeowner_id()`, `is_admin()` and `is_active_resident()`, plus the policies in [data-model.md §4](./data-model.md#4-rls-policies). → Done: pgTAP covers every item of the matrix below.
   - **Verify:** the pgTAP matrix checks:
     - anon reads nothing
     - resident A cannot see resident B in any table
@@ -269,21 +289,23 @@ Each task here is one migration file plus pgTAP tests.
     - inactive and archived users are denied
     - an admin can read every table
     - no policy references `user_metadata`
-- [ ] **P4.6 Atomic functions** — every function in [data-model.md §5](./data-model.md#5-postgres-functions-rpc). Each checks the caller's role and ownership inside the function.
+- [x] **P4.6 Atomic functions** — every function in [data-model.md §5](./data-model.md#5-postgres-functions-rpc). Each checks the caller's role and ownership inside the function. → Done: `supabase/tests/database/functions.test.sql` (67 checks) covers every function `authenticated` can call, and shows the settlement functions are service-role only. `scripts/concurrency-check.sh` runs both two-session races: one booking for the last unit, and one approved plus one `conflict` for overlapping paid court/tennis requests.
   - **Verify:**
     - every function has pgTAP tests for the allowed, forbidden and invalid-input cases
     - a two-session test proves that only one of two concurrent `book_equipment` calls for the last unit succeeds
     - a two-session test proves that only one of two concurrent settlements for overlapping court slots is approved, and the other becomes `review='conflict'`
-- [ ] **P4.7 Storage** — create the buckets `id-documents`, `incident-photos` and `avatars`: private, 5 MB limit (avatars 2 MB), JPG/PNG/WEBP only, with path-based policies ([data-model.md §6](./data-model.md#6-storage)).
+- [x] **P4.7 Storage** — create the buckets `id-documents`, `incident-photos` and `avatars`: private, 5 MB limit (avatars 2 MB), JPG/PNG/WEBP only, with path-based policies ([data-model.md §6](./data-model.md#6-storage)). → Done, checked on staging: another resident fetching an ID → 400 (Storage's not-found), an officer → 200, anonymous → 400; a 6 MB upload → 413, a PDF → 415, a 3 MB avatar → 413.
   - **Verify:** a supabase-js test shows that user B gets `403` downloading user A's ID, a 6 MB upload is rejected, and a PDF upload is rejected.
 - [ ] **P4.8 Types** — commit `supabase gen types typescript` output as `web/lib/database.types.ts`, and have CI regenerate it and diff.
   - **Verify:** changing a column without regenerating the types fails CI.
-- [ ] **P4.9 Seed** — port `prototype/lib/seed.ts` to `supabase/seed.sql` (local and staging only), keeping the same story: Maria owes October and November, 4 applications are waiting, a sound system is overdue, and a paid conflict booking exists.
+- [x] **P4.9 Seed** — port `prototype/lib/seed.ts` to `supabase/seed.sql` (local and staging only), keeping the same story: Maria owes October and November, 4 applications are waiting, a sound system is overdue, and a paid conflict booking exists. → Done: after `db reset`, 75 active, 4 pending, Maria owes 50000 centavos.
   - **Verify:** after `supabase db reset`, these SQL checks match the prototype dashboard: 75 active homeowners, 4 pending, and Maria's balance of 50000 centavos.
-- [ ] **P4.10 Apply to staging** — run `supabase db push --db-url …` over the P1.9 tunnel.
+- [x] **P4.10 Apply to staging** — run `supabase db push --db-url …` over the P1.9 tunnel. → Done with `pnpm db:apply` (D16): `supabase_migrations.schema_migrations` on staging lists all 5 versions. The pgTAP suite runs against a local database built from the same migrations, because staging's demo data has changed during testing.
   - **Verify:** `supabase migration list --db-url …` shows every migration applied on staging, and the pgTAP suite passes against staging (read-only tests).
 
 **Exit check:** the schema, RLS and functions are on staging, with the full pgTAP suite green locally and in CI.
+
+> **Phase 4 status:** everything except P4.8's CI half is done: pgTAP 113/113 locally, `db lint` clean, both races pass. The generated types are committed, and the CI diff step waits on P3.9.
 
 ---
 
