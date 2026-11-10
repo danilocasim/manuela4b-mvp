@@ -43,39 +43,39 @@ Legend: **Done** = verified on staging (or locally where noted). **Partial** = b
 | P2.5 App sender idempotency | Done | `scripts/mail-smoke.ts` sent twice with one idempotency key → the same Resend email id. App keys are namespaced per host; `email_log` dedupes per key. |
 | P2.6 Deliverability | Blocked (O1) | Needs a verified domain. |
 | P3.1–P3.4 | Done | `web/` seeded from the prototype. Side-by-side screenshots at 1440 px of `/admin`, `/admin/homeowners`, a homeowner profile, `/admin/bookings`, `/admin/reports`, `/home` and `/feedback` (prototype vs staging) show the same layout; only the data differs. Env schema (Zod) is validated at boot. Signed-out `GET /admin` → 307 `/admin/login`. |
-| P3.5 Real clock | Done | Unit tests cover Manila midnight and month rollover. |
+| P3.5 Real clock | Done | Unit tests cover Manila midnight, the month rollover ("due" → "unpaid") and the running hour counting as past. |
 | P3.6 Centavos | Done | Money is `*_centavos` in the database; pricing test: 15:00–18:00 = ₱800. The UI displays pesos converted from centavos. |
-| P3.7 Container | Done | Standalone Dockerfile, non-root user; Coolify builds it and the health check is healthy. |
+| P3.7 Container | Done | Standalone Dockerfile, non-root user (uid 1001); local `docker run` is healthy and the image is 84 MB; starts through `cluster.cjs` (D23). Coolify's health check is healthy. |
 | P3.8 Coolify web | Done | Valid TLS on sslip.io; a push to `main` auto-deploys (GitHub App webhook). |
 | P3.9 CI | Partial | `.github/workflows/web-ci.yml` (typecheck, tests, build, db lint, pgTAP, generated-types diff) is written but not pushed: the gh token lacks the `workflow` scope. Run `gh auth refresh -s workflow`, then commit it. |
 | P3.10 Local development | Done | `web/README.md`; local stack on ports 564xx with Mailpit. |
-| P4.1–P4.7 | Done | 5 migrations. pgTAP 31/31 pass; `supabase db lint --level error` is clean. |
+| P4.1–P4.7 | Done | 6 migrations. pgTAP 123/123 across two files (RLS matrix, every RPC: allowed / refused / invalid input); `scripts/concurrency-check.sh` passes 4 two-session races; `db lint` is clean. Storage limits checked on staging. |
 | P4.8 Types | Done (CI pending) | `lib/database.types.ts` from `pnpm db:types`; the server and service clients are typed with it. The CI step regenerates and diffs it once the workflow is pushed. |
 | P4.9 Seed | Done | Staging: 75 active, 4 pending, Maria 50000 centavos (before the test payments). |
-| P4.10 Apply to staging | Done | `supabase_migrations.schema_migrations` lists all 5 versions. |
+| P4.10 Apply to staging | Done | `supabase_migrations.schema_migrations` lists all 6 versions (`pnpm db:apply`). |
 | P5.1 Sign-in | Done | Username, email and phone (pending → `/application`) all work. A resident at `/admin/login` is refused. The 6th wrong password is throttled. |
 | P5.2 Application | Done | Apply → confirmation email → `/auth/confirm` → `/application` timeline. ID files are under `id-documents/<uid>/`; anonymous fetch → 400. |
 | P5.3 Auth templates | Done | Branded HTML and subjects are served from `/email-templates/*`. Fallback: with `web` stopped (template URL → 503), GoTrue logged `templatemailer_template_body_http_error` and still delivered the recovery email, using its cached copy of the branded template (Resend: Delivered). |
-| P5.4 Forgot password | Done | Code works once; a reused code → `otp_expired`; an unknown email gets the same "Check your email" screen; sign-in with the new password works. |
-| P5.5 Settings | Done | Avatar stored; password change works and the old password → 400. |
-| P5.6 Officers and deactivation | Done | `create-admin.ts --invite` for the officer. Set inactive bans the account and sign-in is refused; reactivation clears the ban. |
+| P5.4 Forgot password | Done | Code works once; a reused code → `otp_expired`; a code after 10.4 minutes → `otp_expired`; an unknown email gets the same screen; other sessions are revoked after the reset. |
+| P5.5 Settings | Done | Password change (old password → 400); a 3 MB photo shows "Photo must be 2 MB or smaller."; sign out clears the session cookie. |
+| P5.6 Officers and deactivation | Done | `create-admin.ts --invite`. Deactivation bans the account and bounces an open tab to `/login?e=inactive`; reactivation lets the user sign in again. |
 | P5.7 Remove prototype code | Done | No `useStore`, `ProtoSwitcher`, `buildDb` or mock checkout in `web/`. |
-| P6.1–P6.9 | Done | Every admin and resident page renders from Postgres on staging. Verified: approve application (status active, dues from Nov), homeowner edit (logged), record payment (`ADM-2026-0175`), resident balance → ₱0. |
+| P6.1–P6.9 | Done | Dashboard KPIs equal `supabase/checks/report_checks.sql`; the directory order and its CSV equal SQL; dues-and-rates, receipt archive and the activity history were checked on staging. Fixed: restoring an archived household reset `dues_start` and erased its arrears (migration 0600, pgTAP regression test). |
 | P7.1 Step-up code | Done | Resend email; HMAC-hashed code; 10 min; 5 attempts; 60 s cooldown; one checkout. A free booking asks for no code. |
 | P7.2 Checkout | Done | The attempt is persisted before PayMongo is called; the amount comes from the DB (unit test: a forged amount is ignored); a PayMongo error marks the attempt `failed` and frees the code (unit test); redirect to `checkout.paymongo.com`. |
-| P7.3 Webhook | Done | GCash and Maya test payments settled **by webhook** with the browser closed. Replay → duplicate; bad signature, stale timestamp, wrong mode and tampered body → 401. |
-| P7.4 Reconciliation | Done | Coolify scheduled task (every 10 min) succeeds; a call without the secret → 401. |
+| P7.3 Webhook | Done | GCash and Maya settled by webhook; replay → duplicate; bad signature, stale, wrong mode, tampered → 401; an amount mismatch → `review` with no receipt (end to end); out-of-order events settle once; refund events record PayMongo refunds. |
+| P7.4 Reconciliation | Done | With the webhook disabled and the browser closed, the 15:00 run settled `EQ-2026-0047` (`confirmed: 1`) and sent its receipt; a call without the secret → 401. |
 | P7.5 Result page | Done | Shows the DB state (re-fetches on load). An unpaid attempt opened with `?status=success` shows "Waiting for PayMongo" (staging). |
 | P7.6–P7.8 | Done | Officer record and edit (`PM-` locked; a second record of the same month → `already_settled`, pgTAP), receipt emails (E6), reminders (E7) through Resend. Amount, mode and attempt mismatches go to review (unit tests). |
 | P7.9 PayMongo webhook | Done | `hook_DckF3v9n1EXDiYeYo14ZmMZv` (test) → `https://4b29…f.dyn.addr.tools/api/webhooks/paymongo`; deliveries 2xx. |
-| P8.1–P8.7 | Done | Clubhouse 15:00–18:00 = ₱800, paid and auto-approved (`RSV-1152`). Free wheelchair confirmed instantly. Two paid overlapping court/tennis requests → one approved, one `conflict` (pgTAP). Last unit and overdue holds covered by pgTAP. `expire-holds` job succeeds. |
-| P9.1–P9.4 | Done | Announcement published. Incident with a photo (`IR-2026-0033`, photo private). Officer reply sends E9. Per-user read cursor. |
-| P10.1–P10.3, P10.5 | Done | All six report views render from staging data. Printed to PDF on staging, each view carries its exact-figures tables. |
+| P8.1–P8.7 | Done | Shared court/tennis venue in the hour tiles; conflict dialog and refund notice; a PayMongo refund recorded through "Refresh payment" (added for refund-due rows) and through the refund webhook; `expire-holds` released a stale hold; all races pass. |
+| P9.1–P9.4 | Done | Archived posts hide; a resident can't insert one; a 6th photo is refused; the reply shows to the resident with one email; unread counts and per-user cursors behave. |
+| P10.1–P10.3, P10.5 | Done | Collections table = SQL = CSV; start-after-end error; a forced build failure shows Retry; the summary's outstanding total = SQL at actual rates; page 2 of every printed view has content. |
 | P10.4 ⌘K palette | Done (D22) | Searches the officer's loaded snapshot; residents only ever load their own rows. |
 | P11.1–P11.6 | Blocked (Owner) | Needs the legacy MySQL dump and uploads. |
 | P12.1–P12.2 | Blocked (O1, live keys) | Production needs a domain, a verified Resend domain and PayMongo live keys. |
 | P12.3 Security review | Done (staging) | `pnpm audit --prod`: no known vulnerabilities. gitleaks over the whole Git history: no leaks. No server secret in `.next/static`. |
-| P12.4 Accessibility and responsiveness | Partial | Lighthouse accessibility on staging: `/login` 100, `/register` 96, `/forgot-password` 100, `/home` 96, `/dues` 96, `/reserve` 95, `/equipment` 100, `/feedback` 100, `/admin` 96, `/admin/homeowners` 96, `/admin/payments` 100, `/admin/reports` 97 (all ≥ 95). The remaining findings (muted-text contrast, icon-button names) come from the prototype's design. No horizontal scroll at 360 px. The keyboard-only walkthrough and screen-reader spot checks are still to do. |
+| P12.4 Accessibility and responsiveness | Done (staging) | Lighthouse 95–100 on 12 pages; no sideways scroll at 360 px on 24 pages; keyboard and accessibility-tree checks pass. A VoiceOver pass is left for the owner walkthrough. |
 | P12.5 Load check | Partial | See the P12.5 note below the table. |
 | P12.6, P12.8, P12.9 | Blocked (production) | The restore drill needs backups (O8). Cutover and hypercare follow the production stack. |
 | P12.7 Runbooks | Partial | `runbooks.md` matches the build: `db:apply`, `create-admin.ts`, Import backup, and `reconcile-payments?attempt=<id>` (verified on staging: paid attempt → `already_settled`, bad id → 400, no secret → 401). The owner walkthrough is still to do. |
@@ -311,36 +311,38 @@ Each task here is one migration file plus pgTAP tests.
 
 ## Phase 5 — Authentication and accounts
 
-- [ ] **P5.1 Sign-in (A01, C01)** — the resident and officer portals, the identifier resolver (username, email or PH mobile → email, done with the service role), the `login_attempts` throttle, generic errors, and role/portal and eligibility checks that sign wrong-role users out.
+- [x] **P5.1 Sign-in (A01, C01)** — the resident and officer portals, the identifier resolver (username, email or PH mobile → email, done with the service role), the `login_attempts` throttle, generic errors, and role/portal and eligibility checks that sign wrong-role users out. → Done on staging (browser automation instead of Playwright): username, email and phone sign in; a resident at `/admin/login` is refused; the 6th bad password is throttled; an inactive account sees "This account is inactive…"; a pending account lands on `/application`.
   - **Verify** (Playwright on staging):
     - username, email and phone all sign in
     - a resident signing in at `/admin/login` sees "doesn't have admin access"
     - the 6th bad password in 15 minutes is throttled
     - an inactive account is refused
     - a pending account is redirected to `/application`
-- [ ] **P5.2 Application (C02, C03)** — `signUp` with `emailRedirectTo=/auth/confirm`, ID front and back uploaded through signed URLs, size and type checked on the server again, terms version and time recorded, and the `/application` status page.
+- [x] **P5.2 Application (C02, C03)** — `signUp` with `emailRedirectTo=/auth/confirm`, ID front and back uploaded through signed URLs, size and type checked on the server again, terms version and time recorded, and the `/application` status page. → Done; the IDs go through a Server Action instead of signed URLs (D17). Apply → email → link → `/application` timeline; IDs under `id-documents/<uid>/`, anonymous fetch → 400.
   - **Verify:**
     - an end-to-end run with a staging test inbox: apply → confirmation email → link → `/application` shows the timeline
     - the ID objects exist in `id-documents/<user_id>/…` and an anonymous fetch returns `400/403`
-- [ ] **P5.3 Auth email templates** — `web` serves `/email-templates/{confirmation,recovery,email_change}.html` in the prototype brand. Set `GOTRUE_MAILER_TEMPLATES_*` and `_SUBJECTS_*` on the Supabase service.
+- [x] **P5.3 Auth email templates** — `web` serves `/email-templates/{confirmation,recovery,email_change}.html` in the prototype brand. Set `GOTRUE_MAILER_TEMPLATES_*` and `_SUBJECTS_*` on the Supabase service. → Done: branded emails and subjects arrive. With `web` stopped (template URL 503), GoTrue logged the fetch error and still delivered the recovery email, using its cached branded template.
   - **Verify:**
     - the received emails use the branded template and subject
     - with `web` stopped, GoTrue still sends its default template (fallback works)
-- [ ] **P5.4 Forgot password with a 6-digit code (C04)** — `resetPasswordForEmail`, then `verifyOtp({ type: 'recovery' })`, then `updateUser`. The response is the same whether or not the account exists. The resend cooldown is 60 s.
+- [x] **P5.4 Forgot password with a 6-digit code (C04)** — `resetPasswordForEmail`, then `verifyOtp({ type: 'recovery' })`, then `updateUser`. The response is the same whether or not the account exists. The resend cooldown is 60 s. → Done on staging: the code works once, a reused code fails, a code verified after 10.4 minutes → `otp_expired`, an unknown email gets the same screen, and a second session's refresh token is revoked after the reset (`refresh_token_not_found`).
   - **Verify:**
     - the code works once
     - a reused code fails
     - the code fails after 10 minutes
     - an unknown email shows the same screen as a known one
     - other sessions are signed out after the reset
-- [ ] **P5.5 Settings (A23, C08, C24)** — change password (re-authenticate with the current password, minimum 8 characters, must differ from the old one), avatar upload (2 MB), admin photo, and sign out.
+- [x] **P5.5 Settings (A23, C08, C24)** — change password (re-authenticate with the current password, minimum 8 characters, must differ from the old one), avatar upload (2 MB), admin photo, and sign out. → Done: the old password fails after a change; a 3 MB photo shows "Photo must be 2 MB or smaller." (Storage also returns 413); sign out removes the session cookie.
   - **Verify:** the old password fails after the change, an avatar over 2 MB is rejected with the prototype message, and sign out clears the cookies.
-- [ ] **P5.6 Officers and deactivation (A09)** — `scripts/create-admin.ts`, the one-time temporary password reset, and deactivate/archive applying an Auth ban and reactivate clearing it.
+- [x] **P5.6 Officers and deactivation (A09)** — `scripts/create-admin.ts`, the one-time temporary password reset, and deactivate/archive applying an Auth ban and reactivate clearing it. → Done: Maria's open tab went to `/login?e=inactive` on the next navigation after deactivation; after reactivation she signed in again.
   - **Verify:** a deactivated user's open tab gets bounced to sign-in on the next navigation, and a reactivated user can sign in again.
-- [ ] **P5.7 Remove prototype-only code** — delete `lib/store.tsx`, `components/proto.tsx` and the mock checkout once each page in Phases 6–10 is wired. Track it as a checklist in the PR.
+- [x] **P5.7 Remove prototype-only code** — delete `lib/store.tsx`, `components/proto.tsx` and the mock checkout once each page in Phases 6–10 is wired. Track it as a checklist in the PR. → Done: the grep finds nothing.
   - **Verify:** `grep -rnE "useStore|ProtoSwitcher|buildDb" web/` returns nothing (checked at the end of Phase 10).
 
 **Exit check:** every auth flow from the prototype works end to end on staging with real emails. There is no OAuth anywhere.
+
+> **Phase 5 status:** done. Every auth flow works end to end on staging with real emails (test inboxes until the domain exists); there is no OAuth.
 
 ---
 
@@ -375,14 +377,14 @@ Each slice turns a prototype page into a server-loaded page, keeps the UI, and m
 
 ## Phase 7 — Payments, receipts and reminders
 
-- [ ] **P7.1 Payment step-up code (C13)** — `payment_challenges`: HMAC-hashed codes, 10-minute expiry, 5 attempts, 60 s cooldown, at most 5 sends per 15 minutes, sent via the Resend API, and consumed by one attempt.
+- [x] **P7.1 Payment step-up code (C13)** — `payment_challenges`: HMAC-hashed codes, 10-minute expiry, 5 attempts, 60 s cooldown, at most 5 sends per 15 minutes, sent via the Resend API, and consumed by one attempt. → Done on staging: a wrong code shows "That code doesn't match. 4 attempts left.", Resend stays disabled with a 60 s timer, the right code opens checkout, and the challenge is then consumed. pgTAP shows the same code can't start a second checkout (`step_up_required`). A free wheelchair booking asks for no code.
   - **Verify:** unit tests plus end-to-end runs show a wrong code counting down attempts, resend disabled for 60 s, the code rejected after it is consumed, and free equipment bookings skipping the code.
-- [ ] **P7.2 PayMongo adapter and dues checkout (C11)** — `lib/payments/paymongo.ts` is server-only and in test mode. A `payment_attempts` row is persisted **before** the API call. The amount comes from the DB, the methods are `gcash` and `paymaya`, and the redirect only goes to a PayMongo HTTPS checkout URL.
+- [x] **P7.2 PayMongo adapter and dues checkout (C11)** — `lib/payments/paymongo.ts` is server-only and in test mode. A `payment_attempts` row is persisted **before** the API call. The amount comes from the DB, the methods are `gcash` and `paymaya`, and the redirect only goes to a PayMongo HTTPS checkout URL. → Done: the checkout shows the DB amount (₱200 court hour, ₱40 stand fan); unit tests cover a provider failure (attempt `failed`, code freed, one attempt) and a forged amount (ignored).
   - **Verify:**
     - the checkout shows the exact remaining amount
     - a simulated API failure leaves the attempt `failed` with no duplicate
     - a forged amount in the request body is ignored
-- [ ] **P7.3 Webhook** — `POST /api/webhooks/paymongo`: raw body under 1 MB, mode-correct HMAC check, 300 s window, `webhook_events` inbox, re-fetch from PayMongo, then `settle_payment_attempt`. It returns 2xx only after processing.
+- [x] **P7.3 Webhook** — `POST /api/webhooks/paymongo`: raw body under 1 MB, mode-correct HMAC check, 300 s window, `webhook_events` inbox, re-fetch from PayMongo, then `settle_payment_attempt`. It returns 2xx only after processing. → Done on staging: one `PM-` receipt per payment; replay → duplicate; bad signature, stale timestamp, wrong mode and tampered body → 401. Amount mismatch end to end: attempt 4 was paid ₱200 against a ₱100 record → `review` ("mismatch: amount 20000 != 10000"), no receipt, booking still unpaid. Out of order: `payment.paid` arrived 3 s before `checkout_session.payment.paid`, and the booking settled once. Refund events now record PayMongo refunds (EQ-2026-0045 → `partially_refunded`, ₱40).
   - **Verify** (scripted against staging):
     - a valid test event creates one `PM-` receipt
     - replaying the same event doesn't change anything
@@ -391,76 +393,84 @@ Each slice turns a prototype page into a server-loaded page, keeps the UI, and m
     - the wrong mode → 401
     - an amount mismatch → the attempt goes to `review` with no receipt
     - events arriving out of order still settle correctly
-- [ ] **P7.4 Reconciliation job** — `/api/jobs/reconcile-payments`, protected by `CRON_SECRET`, run by a Coolify scheduled task every 10 minutes. It settles or expires attempts.
+- [x] **P7.4 Reconciliation job** — `/api/jobs/reconcile-payments`, protected by `CRON_SECRET`, run by a Coolify scheduled task every 10 minutes. It settles or expires attempts. → Done on staging with the PayMongo webhook temporarily disabled: `EQ-2026-0047` was paid and the browser left before the return page. The 15:00 run reported `{"checked":1,"confirmed":1}` 9.5 minutes after payment and sent receipt `PM-98E50B44`; the webhook was re-enabled. A call without the secret → 401. `?attempt=<id>` re-fetches one attempt for the runbook.
   - **Verify:** pay in test mode, close the browser before returning, and the receipt appears within 10 minutes. Coolify **Recent executions** shows success, and a call without the secret gets 401.
-- [ ] **P7.5 Payment result page** — shows status only, using the prototype copy.
+- [x] **P7.5 Payment result page** — shows status only, using the prototype copy. → Done: an unpaid attempt opened with `?status=success` shows "Waiting for PayMongo".
   - **Verify:** visiting `/payment/result?status=success&…` for an attempt that isn't paid shows "pending", not success.
-- [ ] **P7.6 Officer payments (A12–A14)** — the register with filters, 20 per page and CSV; record payment (`record_admin_payment`, fills the remaining amount, `ADM-YYYY-NNNN`); edit (`PM-` locked, diff logged); and archive (visibility only).
+- [x] **P7.6 Officer payments (A12–A14)** — the register with filters, 20 per page and CSV; record payment (`record_admin_payment`, fills the remaining amount, `ADM-YYYY-NNNN`); edit (`PM-` locked, diff logged); and archive (visibility only). → Done: `scripts/concurrency-check.sh` races two officers on one month (one receipt, one `already_settled`) and an officer against a PayMongo settlement (one receipt, the attempt goes to review). pgTAP refuses editing a `PM-` receipt.
   - **Verify:** two officers recording the same month at the same time produce one receipt and one "already settled" error, and editing a `PM-` receipt is refused.
-- [ ] **P7.7 Receipts (A15, C23)** — print or PDF with 1 or 2 copies and the amount in words, plus a receipt email sent on settlement.
+- [x] **P7.7 Receipts (A15, C23)** — print or PDF with 1 or 2 copies and the amount in words, plus a receipt email sent on settlement. → Done: the 2-copy PDF of `PM-AD4E8FD4` carries every field ("Two hundred fifty pesos only", ₱250.00, Homeowner and HOA copy). `email_log` has one `receipt/PM-AD4E8FD4` row after two webhook events and a replay.
   - **Verify:** the PDF shows all the fields, and settling twice (a replay) sends exactly one receipt email (idempotency key).
-- [ ] **P7.8 Manual reminders (A16)** — a preview, then a send through Resend, logged. Nothing is scheduled.
+- [x] **P7.8 Manual reminders (A16)** — a preview, then a send through Resend, logged. Nothing is scheduled. → Done: Jose's email lists all 13 open months and "Total ₱3,250"; `email_log` and `activity_log` each have a row.
   - **Verify:** the email lists every open month and the total, and `email_log` plus `activity_log` each have a row.
-- [ ] **P7.9 Register the PayMongo webhook (staging, test mode)** (Owner + Dev) — point it at `https://staging.<domain>/api/webhooks/paymongo` with the events the agreed API version requires.
+- [x] **P7.9 Register the PayMongo webhook (staging, test mode)** (Owner + Dev) — point it at `https://staging.<domain>/api/webhooks/paymongo` with the events the agreed API version requires. → Done at the dyn.addr.tools host (D19); deliveries are processed with no errors.
   - **Verify:** the PayMongo dashboard shows the endpoint enabled, and a test payment's event shows a 2xx delivery.
 
 **Exit check** (HANDOFF Phase 4 acceptance): sandbox GCash and Maya payments settle. Duplicate, out-of-order, tampered, stale, wrong-mode and wrong-amount events are handled. A payment completed with the browser closed still settles. No double charge or double credit.
+
+> **Phase 7 status:** done. Sandbox GCash and Maya payments settle; duplicate, out-of-order, tampered, stale, wrong-mode and wrong-amount events are handled; a payment completed with the browser closed and no webhook still settles; the races show no double credit.
 
 ---
 
 ## Phase 8 — Facilities and equipment
 
-- [ ] **P8.1 Availability (C14)** — calendar and hour tiles built from occupying reservations per venue (tennis and court share one), with past hours disabled in Manila time.
+- [x] **P8.1 Availability (C14)** — calendar and hour tiles built from occupying reservations per venue (tennis and court share one), with past hours disabled in Manila time. → Done on staging: the approved court hour on Nov 17 shows "booked" on tennis, the approved tennis hour on Nov 18 shows "booked" on court, and Maria's pending unpaid Nov 15 request leaves those hours bookable.
   - **Verify:** a court booking blocks the same hours on tennis, and a pending unpaid request does not block.
-- [ ] **P8.2 Reserve and pay (C15, C16)** — `create_reservation`, then checkout (**full amount only**), then settlement that approves the booking or flags a conflict, plus My reservations with Pay now and receipts.
+- [x] **P8.2 Reserve and pay (C15, C16)** — `create_reservation`, then checkout (**full amount only**), then settlement that approves the booking or flags a conflict, plus My reservations with Pay now and receipts. → Done: the overlapping-payment race gives one approved and one `conflict`, shown as "Slot conflict — HOA will contact you"; 15:00–18:00 = ₱800 (`RSV-1152`); "50%" only appears in CSS.
   - **Verify:**
     - two residents paying for overlapping slots end with one approved and one "Slot conflict — HOA will contact you"
     - the 15:00–18:00 total is ₱800
     - no "50%" text appears anywhere (`grep -rn "50%" web/app web/components` shows only CSS)
-- [ ] **P8.3 Officer spaces (A18)** — 7-day occupancy, filters, approve/reject (using the DB exclusion rule), receipts and archive.
+- [x] **P8.3 Officer spaces (A18)** — 7-day occupancy, filters, approve/reject (using the DB exclusion rule), receipts and archive. → Done on staging: approving `RSV-1155` after `RSV-1154` took the slot shows "Can't approve — slot is taken"; rejecting the paid `RSV-1151` shows "₱500 was paid… arrange the refund with the treasurer". The test requests were rejected afterwards.
   - **Verify:** approving into a taken slot shows the conflict dialog, and rejecting a paid booking shows the refund notice.
-- [ ] **P8.4 Inventory (A19)** — add and edit items, enable or pause; stock can't drop below the committed peak; a blank rate means not bookable and ₱0 means free.
+- [x] **P8.4 Inventory (A19)** — add and edit items, enable or pause; stock can't drop below the committed peak; a blank rate means not bookable and ₱0 means free. → Done: the form uses the prototype messages; the database refuses `stock_below_peak` and `rate_required` (pgTAP).
   - **Verify:** reducing stock below the peak fails with the prototype message, and enabling an item without a rate fails.
-- [ ] **P8.5 Borrow equipment (C17, C18)** — date range (inclusive days, max 14), live availability, cart, free bookings confirmed instantly, paid bookings sent through step-up and checkout.
+- [x] **P8.5 Borrow equipment (C17, C18)** — date range (inclusive days, max 14), live availability, cart, free bookings confirmed instantly, paid bookings sent through step-up and checkout. → Done: the last-unit race passes; free wheelchair `EQ-2026-0043` is confirmed/free with no code; paid stand-fan bookings went through step-up and checkout.
   - **Verify:** a race for the last unit lets only one booking succeed, and a free wheelchair booking is `confirmed`/`free` with no code asked.
-- [ ] **P8.6 Equipment operations (A20, C19)** — pickup (only within the dates), return, cancel before pickup, a paid cancel becoming `refund_due`, the resident request flow, and overdue items still holding stock.
+- [x] **P8.6 Equipment operations (A20, C19)** — pickup (only within the dates), return, cancel before pickup, a paid cancel becoming `refund_due`, the resident request flow, and overdue items still holding stock. → Done: the overdue sound system shows "0 of 1 free"; cancelling paid `EQ-2026-0044` → `refund_due`. After a PayMongo refund, "Refresh payment" (added to refund-due rows, which the prototype's notice pointed to but didn't show) recorded `refunded` ₱40.
   - **Verify:** an overdue sound system shows 0 available for future dates until it is returned, and "Refresh payment" records a provider-confirmed refund.
-- [ ] **P8.7 Expire holds** — `/api/jobs/expire-holds` every 15 minutes releases `pending_payment` bookings whose checkout expired.
+- [x] **P8.7 Expire holds** — `/api/jobs/expire-holds` every 15 minutes releases `pending_payment` bookings whose checkout expired. → Done: an unpaid hold on all 4 tents, older than 60 minutes, blocked a new booking; the job returned `{"bookings_released":1}` and the hold became `cancelled`.
   - **Verify:** after the expiry time the units become available again, and the job execution log shows how many were released.
 
 **Exit check** (HANDOFF Phase 5 acceptance): concurrent same-slot and last-unit requests can't overbook, aliases share a venue, mixed-rate and inclusive-day totals are correct, and overdue pickups keep holding stock.
+
+> **Phase 8 status:** done. Overbooking races, the shared court/tennis venue, mixed-rate and inclusive-day totals, and overdue holds all pass.
 
 ---
 
 ## Phase 9 — Community and notifications
 
-- [ ] **P9.1 Announcements (A21, C09)** — compose with preview, publish now, and archive/restore; residents see them on home and profile.
+- [x] **P9.1 Announcements (A21, C09)** — compose with preview, publish now, and archive/restore; residents see them on home and profile. → Done on staging: archiving the QA post hid it from Maria's home (unread 16 → 15); a new post raised it again. pgTAP: a resident's direct insert is refused.
   - **Verify:** an archived post disappears for residents, and a resident can't insert one (RLS).
-- [ ] **P9.2 Feedback and incidents, resident side (C20, C21)** — the three types; incident category, date, location and urgency; IR reference; up to 5 photos through signed upload; history with personal archive.
+- [x] **P9.2 Feedback and incidents, resident side (C20, C21)** — the three types; incident category, date, location and urgency; IR reference; up to 5 photos through signed upload; history with personal archive. → Done: a 6th photo is refused by the database (`too_many_photos`, pgTAP); photos are private (anonymous fetch → 400); `IR-2026-0033` shows after submitting. Photos upload through a Server Action (D17).
   - **Verify:** a 6th photo is refused, the photos are private, and the IR reference is shown after submitting.
-- [ ] **P9.3 Officer inbox (A22)** — filters, new items first, incident fields shown, status, one saved reply (5000 characters) and archive. Saving a reply sends the "HOA replied" email.
+- [x] **P9.3 Officer inbox (A22)** — filters, new items first, incident fields shown, status, one saved reply (5000 characters) and archive. Saving a reply sends the "HOA replied" email. → Done: Maria sees the reply under `IR-2026-0033`; `email_log` holds one `reply` row for one saved reply; a reply over 5000 characters is refused (pgTAP).
   - **Verify:** the reply shows on the resident's item, and one email is sent per saved reply.
-- [ ] **P9.4 Notifications (A24, C22)** — a feed built from DB events per role, a read cursor per user, polled every 60 s, and "Mark all as read".
+- [x] **P9.4 Notifications (A24, C22)** — a feed built from DB events per role, a read cursor per user, polled every 60 s, and "Mark all as read". → Done: Maria's unread count followed the posts (16 → 15 → 16) and "Mark all as read" cleared it; pgTAP shows her cursor moves while the officer's stays put.
   - **Verify:** the unread count matches events newer than `read_until`, and marking read only affects the current user.
 
 **Exit check:** community features are on real data, with photos private and emails sent once.
+
+> **Phase 9 status:** done. Community features run on real data, photos are private, and each email is sent once.
 
 ---
 
 ## Phase 10 — Reports, ⌘K palette and print
 
-- [ ] **P10.1 Report loader (A25–A30)** — a server loader feeds `lib/analytics.ts` with filtered rows (date range and street). Test-mode money is excluded from real totals.
+- [x] **P10.1 Report loader (A25–A30)** — a server loader feeds `lib/analytics.ts` with filtered rows (date range and street). Test-mode money is excluded from real totals. → Done (D18: the reports run on the officer's loaded snapshot). On staging, the Collections table equals SQL month by month (Jan–Nov 2026; like the prototype, archived households are left out), and the CSV matches it row for row (₱187,500 in total). Test-mode equipment money is reported separately; dues follow D21.
   - **Verify:** on seeded data, every KPI and table total equals its SQL check, and chart totals equal the CSV totals.
-- [ ] **P10.2 Report tools (A31)** — presets and a custom range, street filter, Apply/Reset, the applied-filter line, CSV per view, loading, error with retry, and empty states. Reservations default to the last 12 weeks.
+- [x] **P10.2 Report tools (A31)** — presets and a custom range, street filter, Apply/Reset, the applied-filter line, CSV per view, loading, error with retry, and empty states. Reservations default to the last 12 weeks. → Done on staging: a start after the end shows "Start date must be on or before the end date."; a forced build failure (injected in the page) shows "Couldn't load this report" with Retry, and Retry brings the report back.
   - **Verify:** a custom range with start after end shows the inline error, and a forced loader failure shows Retry.
-- [ ] **P10.3 Community summary (A32)** — uses each household's actual rate and prints.
+- [x] **P10.3 Community summary (A32)** — uses each household's actual rate and prints. → Done: ₱37,600 outstanding = SQL over actual rates (13 active households are not on ₱250).
   - **Verify:** outstanding dues equal the sum of the households' `standing()` balances, not count × ₱250.
-- [ ] **P10.4 ⌘K palette with live search** — pages and actions per role. For officers, a Server Action searches homeowners, receipts and IR references, checks the role, returns at most 6 matches plus "See all".
+- [x] **P10.4 ⌘K palette with live search** — pages and actions per role. For officers, a Server Action searches homeowners, receipts and IR references, checks the role, returns at most 6 matches plus "See all". → Done (D22: the search runs on the officer's snapshot, so there is no search endpoint a resident could call). "Granada" shows 6 matches plus "See all 12 matching homeowners", which opens `/admin/homeowners?q=granada` with 12 rows; a resident searching "Robles" gets no matches.
   - **Verify:** a resident calling the search action gets `403`, and the officer's "See all" opens the directory with the same filter.
-- [ ] **P10.5 Print/PDF parity** — chart colours and the expanded exact tables print, and content flows across pages.
+- [x] **P10.5 Print/PDF parity** — chart colours and the expanded exact tables print, and content flows across pages. → Done: `page.pdf()` of all six views has the exact-figure tables, and page 2 of each view has content (98–153 KB, tables in the text).
   - **Verify:** Playwright `page.pdf()` for each report view contains the table header text, and pages 1–2 aren't blank.
 
 **Exit check:** the reports reconcile with SQL, the palette is role-safe, and printouts carry the data. The P5.7 grep returns nothing.
+
+> **Phase 10 status:** done. The reports reconcile with SQL, the palette is role-safe, printouts carry the data, and the P5.7 grep finds nothing.
 
 ---
 
@@ -490,6 +500,8 @@ Each slice turns a prototype page into a server-loaded page, keeps the UI, and m
 
 **Exit check:** a repeatable, reconciled import with signed acceptance.
 
+> **Phase 11 status:** not started. It needs the legacy MySQL dump and the upload folders from the owner (P11.1).
+
 ---
 
 ## Phase 12 — Production and go-live
@@ -502,9 +514,9 @@ Each slice turns a prototype page into a server-loaded page, keeps the UI, and m
     - the owner makes one small real GCash and one small real Maya payment
     - the receipts are created by the webhook
     - one refund is processed and recorded
-- [ ] **P12.3 Security review** (Dev) — go through architecture §11, run `pnpm audit --prod`, and run a secrets scan (`gitleaks detect`).
+- [x] **P12.3 Security review** (Dev) — go through architecture §11, run `pnpm audit --prod`, and run a secrets scan (`gitleaks detect`). → Done on staging: `pnpm audit --prod` finds no known vulnerabilities; gitleaks over 14 commits finds no leaks; no server secret name or key prefix appears in `.next/static`. Repeat on the production build.
   - **Verify:** no high or critical findings left open, gitleaks is clean, and `NEXT_PUBLIC_*` are the only variables in the client bundle (search the `.next/static` chunks).
-- [ ] **P12.4 Accessibility and responsiveness** (Dev) — 360 px and 1440 px, keyboard-only through every flow, screen-reader spot checks on login, pay dues, reserve and the ⌘K palette.
+- [x] **P12.4 Accessibility and responsiveness** (Dev) — 360 px and 1440 px, keyboard-only through every flow, screen-reader spot checks on login, pay dues, reserve and the ⌘K palette. → Done on staging: Lighthouse accessibility 95–100 on 12 pages (the prototype scores 90 on `/home` and `/admin`). No sideways scroll at 360 px on 24 officer, resident and public pages. Keyboard: ⌘K → type → ↓ → Enter opens a homeowner; dialogs take focus, trap Tab, close on Esc and return focus. Accessibility tree: the login fields, the "Confirm it's you" dialog and the palette combobox all have names. A spot check with VoiceOver itself is left for the owner walkthrough.
   - **Verify:** Lighthouse accessibility ≥ 95 on 10 key pages, and no page scrolls sideways at 360 px (Playwright check).
 - [ ] **P12.5 Load check** (Dev) — 50 concurrent users on staging hitting the dashboard, directory, reports and the resident home.
   - **Verify:** the dashboard p95 stays under 1 s and there are no errors (k6 summary saved).
@@ -527,3 +539,5 @@ Each slice turns a prototype page into a server-loaded page, keeps the UI, and m
   - **Verify:** the daily log shows nothing open older than 24 h, and the owner gives go-live sign-off at the end.
 
 **Exit check:** the owner approves go-live in writing, legacy is retired to read-only, backups and alerts are verified in production, and the runbooks are delivered.
+
+> **Phase 12 status:** not exited. P12.3 and P12.4 are done on staging, and the runbooks match the build (P12.7 still needs the owner walkthrough). P12.5 runs without errors, but the 1 s dashboard p95 isn't met from the Philippines against the European server (see the P12.5 note). Production (P12.1–P12.2, P12.6, P12.8–P12.9) waits on the domain, live PayMongo keys, S3 backups and the legacy data.

@@ -2,7 +2,7 @@
 -- The race cases (two sessions) are in scripts/concurrency-check.sh.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(70);
+select plan(74);
 
 create temp table f as
 select
@@ -203,6 +203,19 @@ select is((select (consumed_at is not null)::text || '/' || (attempt_id is not n
 select is(pg_temp.outcome(format('select public.create_payment_attempt(%L, ''facility'', %s, ''gcash'', ''test'')', (select maria_uid from f),
           (select id from public.reservations where ref = 'RSV-STEPUP'))),
           'step_up_required', 'create_payment_attempt: the same code cannot start a second checkout');
+
+/* ---------- community (P9.1, P9.2, P9.4) ---------- */
+insert into public.feedback_photos (feedback_id, path) select fb_mine, 'p/' || g || '.jpg' from f, generate_series(1, 5 - (select count(*)::int from public.feedback_photos where feedback_id = (select fb_mine from f))) g;
+select is(pg_temp.outcome(format('insert into public.feedback_photos (feedback_id, path) values (%s, ''p/6.jpg'')', (select fb_mine from f))), 'too_many_photos', 'a 6th incident photo is refused');
+insert into public.notification_reads (user_id, read_until) values ('00000000-0000-4000-a000-0000000000ad', '2026-01-01T00:00:00+08:00')
+  on conflict (user_id) do update set read_until = excluded.read_until;
+select pg_temp.act_as((select maria_uid from f));
+select is(pg_temp.outcome('insert into public.announcements (title, body, posted_by_name) values (''Fake notice'', ''Residents cannot post this.'', ''x'')'), 'refused', 'a resident cannot insert an announcement');
+select is(pg_temp.outcome('select public.mark_notifications_read(null)'), 'ok', 'Maria marks her notifications read');
+reset role;
+select is((select string_agg((user_id = '00000000-0000-4000-a000-0000000000ad')::text || ':' || (read_until > now() - interval '1 minute')::text, ',' order by user_id = '00000000-0000-4000-a000-0000000000ad')
+           from public.notification_reads where user_id in ((select maria_uid from f), '00000000-0000-4000-a000-0000000000ad')),
+          'false:true,true:false', 'marking read moves only the caller''s cursor');
 
 select * from finish();
 rollback;
