@@ -64,7 +64,9 @@ select pg_temp.act_as('00000000-0000-4000-a000-0000000000ad');
 select lives_ok(
   $$select public.admin_save_homeowner(1, '{"first_name":"Joy","last_name":"Robles","street":"Duhat","house":"2","contact":"0917 000 0000","email":"joy@example.com","monthly_due_centavos":30000,"status":"active"}')$$,
   'an officer can edit a homeowner');
-select is((select text from public.activity_log where homeowner_id = 1 order by id desc limit 1), 'Updated contact, email, monthly due ₱250 → ₱300', 'the edit is logged with the changed fields');
+select is((select text from public.activity_log where homeowner_id = 1 order by id desc limit 1),
+          'Updated contact, email, monthly due ₱250 → ₱300 from ' || to_char(public.current_period() + interval '1 month', 'FMMonth YYYY'),
+          'the edit is logged with the changed fields and when the new rate starts');
 select lives_ok($$select public.edit_payment((select id from public.payments where receipt_no like 'ADM-%' order by id limit 1), '2025-01-01', '2025-01-05', 12345, 'maya', 'REF-1234', 'corrected')$$, 'an officer can edit an ADM receipt');
 select throws_ok($$select public.edit_payment((select id from public.payments where receipt_no like 'PM-%' order by id limit 1), '2025-01-01', '2025-01-05', 100, 'gcash', 'x', null)$$, 'P0001', 'locked_paymongo', 'PayMongo receipts cannot be edited');
 select lives_ok($$select public.archive_homeowner(1, true)$$, 'an officer can archive a household');

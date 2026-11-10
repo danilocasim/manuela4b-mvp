@@ -148,6 +148,35 @@ export type Database = {
           },
         ]
       }
+      dues_rates: {
+        Row: {
+          created_at: string
+          effective_from: string
+          homeowner_id: number
+          monthly_due_centavos: number
+        }
+        Insert: {
+          created_at?: string
+          effective_from: string
+          homeowner_id: number
+          monthly_due_centavos: number
+        }
+        Update: {
+          created_at?: string
+          effective_from?: string
+          homeowner_id?: number
+          monthly_due_centavos?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dues_rates_homeowner_id_fkey"
+            columns: ["homeowner_id"]
+            isOneToOne: false
+            referencedRelation: "homeowners"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       email_log: {
         Row: {
           at: string
@@ -990,6 +1019,7 @@ export type Database = {
       }
       _month_label: { Args: { p: string }; Returns: string }
       _peso: { Args: { c: number }; Returns: string }
+      _rate_start_note: { Args: { p_dues_start: string }; Returns: string }
       _require_active_resident: { Args: never; Returns: number }
       _require_admin: { Args: never; Returns: undefined }
       account_state: { Args: { p_user: string }; Returns: Json }
@@ -1039,6 +1069,10 @@ export type Database = {
         Returns: Json
       }
       current_period: { Args: never; Returns: string }
+      due_for: {
+        Args: { p_homeowner: number; p_period: string }
+        Returns: number
+      }
       edit_payment: {
         Args: {
           p_amount_centavos: number
