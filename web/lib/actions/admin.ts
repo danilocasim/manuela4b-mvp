@@ -3,7 +3,7 @@
 import { randomInt } from 'node:crypto';
 import { refresh } from 'next/cache';
 import { approvedMail, refundMail, reminderMail, replyMail, sendMail } from '@/lib/email/send';
-import { getPayment, refundedTotal } from '@/lib/payments/paymongo';
+import { refundedTotal } from '@/lib/payments/paymongo';
 import { reconcileAttempt } from '@/lib/payments/settle';
 import { sessionFor } from '@/lib/session';
 import { adminClient } from '@/lib/supabase/admin';
@@ -295,14 +295,6 @@ export async function toggleEquipment(id: string): Promise<ActionResult<{ enable
   return ok({ enabled: !e.enabled });
 }
 
-/** Confirms a payment-review booking's PayMongo payment is really paid before resolving it. */
-export async function providerPaymentStatus(paymentId: string): Promise<ActionResult<{ status: string }>> {
-  const a = await admin();
-  if (!a) return FORBIDDEN;
-  const p = await getPayment(paymentId);
-  return ok({ status: p.status });
-}
-
 /* ---------- Community (A21–A22) ---------- */
 
 export async function postAnnouncement(title: string, body: string): Promise<ActionResult<{ id: number }>> {
@@ -349,34 +341,4 @@ export async function setFeedbackArchived(id: number, archived: boolean): Promis
   if (error) return dbError(error);
   refresh();
   return ok(true);
-}
-
-/* ---------- ⌘K live search (officers only) ---------- */
-
-export interface SearchHit {
-  kind: 'homeowner' | 'payment' | 'incident';
-  id: number;
-  title: string;
-  sub: string;
-  href: string;
-}
-
-export async function searchPalette(query: string): Promise<ActionResult<{ hits: SearchHit[]; more: number }>> {
-  const a = await admin();
-  if (!a) return FORBIDDEN;
-  const q = query.trim();
-  if (q.length < 2) return ok({ hits: [], more: 0 });
-  const like = `%${q.replace(/[%_,()]/g, ' ')}%`;
-  const [hs, ps, fs] = await Promise.all([
-    a.sb.from('homeowners').select('id, first_name, last_name, street, house, email', { count: 'exact' }).or(`first_name.ilike.${like},last_name.ilike.${like},email.ilike.${like},house.ilike.${like}`).limit(6),
-    a.sb.from('payments').select('id, receipt_no, homeowner_id, amount_centavos', { count: 'exact' }).ilike('receipt_no', like).limit(3),
-    a.sb.from('feedback').select('id, ref, subject', { count: 'exact' }).ilike('ref', like).limit(3),
-  ]);
-  const hits: SearchHit[] = [
-    ...(hs.data ?? []).map((h) => ({ kind: 'homeowner' as const, id: h.id, title: `${h.first_name} ${h.last_name}`, sub: `${h.house} ${h.street} St.`, href: `/admin/homeowners/${h.id}` })),
-    ...(ps.data ?? []).map((p) => ({ kind: 'payment' as const, id: p.id, title: p.receipt_no ?? '', sub: pesoText(p.amount_centavos), href: `/admin/payments?q=${encodeURIComponent(p.receipt_no ?? '')}` })),
-    ...(fs.data ?? []).map((f) => ({ kind: 'incident' as const, id: f.id, title: f.ref ?? '', sub: f.subject, href: `/admin/feedback?id=${f.id}` })),
-  ];
-  const total = (hs.count ?? 0) + (ps.count ?? 0) + (fs.count ?? 0);
-  return ok({ hits: hits.slice(0, 6), more: Math.max(0, total - 6) });
 }

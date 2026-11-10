@@ -2,7 +2,10 @@ node_modules
 .next
 .env*
 !.env.example
-supabase/.temp
-supabase/.branches
 *.tsbuildinfo
 README.md
+# Not part of the runtime image (and gen-seed.ts imports ../prototype, outside the build context).
+scripts
+supabase
+test
+vitest.config.mts
