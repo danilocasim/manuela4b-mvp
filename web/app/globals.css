@@ -2360,6 +2360,11 @@ a.tile:focus-visible {
   align-items: center;
   flex-wrap: wrap;
 }
+@media (max-width: 520px) {
+  .donut-wrap {
+    justify-content: center;
+  }
+}
 .donut {
   /* width/height come from DONUT_PX in components/charts.tsx (the center label is sized from it) */
   flex: none;
