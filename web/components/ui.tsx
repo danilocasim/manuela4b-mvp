@@ -2,7 +2,9 @@
 
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { initials } from '@/lib/format';
+import { CUR } from '@/lib/dates';
+import { EQ_FINANCE_LABEL, EQ_STATE_LABEL, dueDateOf } from '@/lib/domain';
+import { fmtDateShort, initials } from '@/lib/format';
 import { Icon, type IconName } from './icons';
 import { useToast } from './toast';
 
@@ -12,27 +14,36 @@ type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'neutral' | 'brand';
 
 const STATUS = {
   homeowner: { active: ['ok', 'Active'], inactive: ['neutral', 'Inactive'], pending: ['warn', 'Pending review'], archived: ['neutral', 'Archived'] },
-  bill: { paid: ['ok', 'Paid'], partial: ['warn', 'Partly paid'], unpaid: ['bad', 'Unpaid'], due: ['info', 'Due Nov 10'], exempt: ['neutral', 'Exempt'] },
+  bill: { paid: ['ok', 'Paid'], partial: ['warn', 'Partly paid'], unpaid: ['bad', 'Unpaid'], due: ['info', 'Due'], exempt: ['neutral', 'Exempt'] },
   payment: { paid: ['ok', 'Paid'], pending: ['warn', 'Pending'] },
   res: { approved: ['ok', 'Approved'], pending: ['warn', 'Pending'], rejected: ['bad', 'Rejected'] },
   resPay: { unpaid: ['neutral', 'Unpaid'], paid: ['ok', 'Paid'] },
   eqState: {
-    pending_payment: ['warn', 'Awaiting payment'],
-    confirmed: ['ok', 'Confirmed'],
-    checked_out: ['info', 'Picked up'],
-    returned: ['neutral', 'Returned'],
-    cancel_requested: ['warn', 'Cancellation requested'],
-    cancelled: ['neutral', 'Cancelled'],
-    payment_review: ['bad', 'Payment review'],
+    pending_payment: ['warn', EQ_STATE_LABEL.pending_payment],
+    confirmed: ['ok', EQ_STATE_LABEL.confirmed],
+    checked_out: ['info', EQ_STATE_LABEL.checked_out],
+    returned: ['neutral', EQ_STATE_LABEL.returned],
+    cancel_requested: ['warn', EQ_STATE_LABEL.cancel_requested],
+    cancelled: ['neutral', EQ_STATE_LABEL.cancelled],
+    payment_review: ['bad', EQ_STATE_LABEL.payment_review],
   },
-  eqFinance: { free: ['neutral', 'Free'], unpaid: ['warn', 'Unpaid'], paid: ['ok', 'Paid'], partially_refunded: ['info', 'Partly refunded'], refund_due: ['bad', 'Refund due'], refunded: ['neutral', 'Refunded'] },
+  eqFinance: {
+    free: ['neutral', EQ_FINANCE_LABEL.free],
+    unpaid: ['warn', EQ_FINANCE_LABEL.unpaid],
+    paid: ['ok', EQ_FINANCE_LABEL.paid],
+    partially_refunded: ['info', EQ_FINANCE_LABEL.partially_refunded],
+    refund_due: ['bad', EQ_FINANCE_LABEL.refund_due],
+    refunded: ['neutral', EQ_FINANCE_LABEL.refunded],
+  },
   feedback: { new: ['info', 'New'], in_review: ['warn', 'In review'], resolved: ['ok', 'Resolved'] },
   urgency: { low: ['neutral', 'Low urgency'], medium: ['warn', 'Medium urgency'], high: ['bad', 'High urgency'] },
 } satisfies Record<string, Record<string, [Tone, string]>>;
 
 export function StatusPill<K extends keyof typeof STATUS>({ kind, value }: { kind: K; value: keyof (typeof STATUS)[K] & string }) {
   const [tone, label] = (STATUS[kind] as Record<string, [Tone, string]>)[value] ?? ['neutral', value];
-  return <span className={`pill pill--${tone}`}>{label}</span>;
+  // The current month's bill shows its real due date (the prototype pinned "Due Nov 10").
+  const text = kind === 'bill' && value === 'due' ? `Due ${fmtDateShort(dueDateOf(CUR))}` : label;
+  return <span className={`pill pill--${tone}`}>{text}</span>;
 }
 
 export function Pill({ tone, children }: { tone: Tone; children: ReactNode }) {

@@ -2653,6 +2653,11 @@ button.list-item:hover {
   border-color: #cfdcf1;
   color: var(--info);
 }
+.tl-icon--feedback {
+  background: var(--accent-50);
+  border-color: #f1d9a8;
+  color: var(--warn);
+}
 .tl-body strong {
   display: block;
   font-weight: 560;

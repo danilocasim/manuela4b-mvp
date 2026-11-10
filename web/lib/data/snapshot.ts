@@ -71,6 +71,7 @@ function mapHomeowner(h: Row, prof: Row | undefined, app: Row | undefined, membe
     prevStatus: h.prev_status,
     duesStart: ym(h.dues_start),
     createdAt: day(h.created_at)!,
+    createdStamp: stamp(h.created_at)!,
     ownership: h.ownership,
     emergency: { name: h.emergency_name ?? '', phone: h.emergency_phone ?? '', relation: h.emergency_relation ?? '' },
     household: members.map((m) => ({ name: m.name, relation: m.relation })),
@@ -123,6 +124,7 @@ function mapReservation(r: Row): Reservation {
     review: r.review,
     archived: !!r.archived_at,
     createdAt: day(r.created_at)!,
+    requestedAt: stamp(r.created_at)!,
     purpose: r.purpose ?? '',
   };
 }
@@ -155,6 +157,7 @@ function mapEqBooking(b: Row, items: Row[]): EqBooking {
     returnedAt: day(b.returned_at),
     paidAt: day(b.paid_at),
     createdAt: day(b.created_at)!,
+    requestedAt: stamp(b.created_at)!,
     checkoutRef: b.checkout_ref ?? '',
   };
 }

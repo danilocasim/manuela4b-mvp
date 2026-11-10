@@ -5,7 +5,7 @@
  */
 import { CUR, DUE_DAY, TODAY, addDays, datesBetween, monthsBetween, pad } from './dates';
 import { fmtDateShort, fmtPeriod, fmtTimeRange, peso, METHOD_LABEL } from './format';
-import type { Db, EqBooking, EqState, FacilityId, Homeowner, Payment, Reservation } from './types';
+import type { Db, EqBooking, EqState, FacilityId, FeedbackStatus, FeedbackType, Homeowner, Payment, Reservation } from './types';
 
 /* ---------- Dues ---------- */
 
@@ -216,11 +216,35 @@ export const inclusiveDays = (from: string, to: string) => datesBetween(from, to
 
 export const eqItemsLabel = (b: EqBooking) => b.items.map((i) => `${i.qty} × ${i.name}`).join(', ');
 
+export const EQ_STATE_LABEL: Record<EqState, string> = {
+  pending_payment: 'Awaiting payment',
+  confirmed: 'Confirmed',
+  checked_out: 'Picked up',
+  returned: 'Returned',
+  cancel_requested: 'Cancellation requested',
+  cancelled: 'Cancelled',
+  payment_review: 'Payment review',
+};
+
+export const EQ_FINANCE_LABEL: Record<EqBooking['finance'], string> = {
+  free: 'Free',
+  unpaid: 'Unpaid',
+  paid: 'Paid',
+  partially_refunded: 'Partly refunded',
+  refund_due: 'Refund due',
+  refunded: 'Refunded',
+};
+
+const FEEDBACK_LABEL: Record<FeedbackType, string> = { suggestion: 'Suggestion', concern: 'Concern', incident: 'Incident report' };
+const FEEDBACK_STATUS_LABEL: Record<FeedbackStatus, string> = { new: 'New', in_review: 'In review', resolved: 'Resolved' };
+
+const dateSpan = (start: string, end: string) => (start === end ? fmtDateShort(start) : `${fmtDateShort(start)} – ${fmtDateShort(end)}`);
+
 /* ---------- Timeline & notifications ---------- */
 
 export interface TimelineItem {
   id: string;
-  kind: 'payment' | 'booking' | 'activity';
+  kind: 'payment' | 'booking' | 'activity' | 'feedback';
   icon: string;
   title: string;
   detail: string;
@@ -258,8 +282,33 @@ export function timeline(db: Db, h: Homeowner): TimelineItem[] {
       title: `Requested ${facility(r.facility).name} for ${fmtDateShort(r.date)}`,
       detail: `${fmtTimeRange(r.start, r.end)} · ${r.status}`,
       actor: 'Resident',
-      at: `${r.createdAt}T08:00`,
+      at: r.requestedAt ?? `${r.createdAt}T08:00`,
     });
+  }
+  for (const b of db.eqBookings) {
+    if (b.homeownerId !== h.id) continue;
+    items.push({
+      id: 'e' + b.id,
+      kind: 'booking',
+      icon: 'package',
+      title: `Borrowed ${eqItemsLabel(b)}`,
+      detail: `${b.ref} · ${dateSpan(b.start, b.end)} · ${EQ_STATE_LABEL[b.state]} · ${b.total ? `${peso(b.total)} ${EQ_FINANCE_LABEL[b.finance].toLowerCase()}` : 'Free'}`,
+      actor: 'Resident',
+      at: b.requestedAt ?? `${b.createdAt}T08:00`,
+    });
+  }
+  for (const f of db.feedback) {
+    if (f.homeownerId !== h.id) continue;
+    items.push({
+      id: 'f' + f.id,
+      kind: 'feedback',
+      icon: f.type === 'incident' ? 'alert' : 'message',
+      title: `${FEEDBACK_LABEL[f.type]}: ${f.subject}`,
+      detail: [f.ref, FEEDBACK_STATUS_LABEL[f.status]].filter(Boolean).join(' · '),
+      actor: 'Resident',
+      at: f.createdAt,
+    });
+    if (f.repliedAt) items.push({ id: 'fr' + f.id, kind: 'feedback', icon: 'message', title: `HOA replied: ${f.subject}`, detail: f.ref, actor: 'HOA officer', at: f.repliedAt });
   }
   return items.sort((a, b) => b.at.localeCompare(a.at));
 }
@@ -306,16 +355,16 @@ export function notifications(db: Db, role: 'admin' | 'resident'): Notification[
   const name = (id: number) => homeowner(db, id)?.name ?? 'Resident';
   if (role === 'admin') {
     for (const h of db.homeowners.filter((x) => x.status === 'pending')) {
-      out.push({ id: 'h' + h.id, cat: 'other', icon: 'userCheck', title: `${h.name} applied for an account`, body: `${addressOf(h)} · ID uploaded`, at: `${h.createdAt}T08:15`, href: `/admin/applications?id=${h.id}` });
+      out.push({ id: 'h' + h.id, cat: 'other', icon: 'userCheck', title: `${h.name} applied for an account`, body: `${addressOf(h)} · ID uploaded`, at: h.createdStamp ?? `${h.createdAt}T08:15`, href: `/admin/applications?id=${h.id}` });
     }
     for (const p of db.payments.filter((x) => x.status === 'paid' && x.paidAt && x.paidAt >= addDays(TODAY, -6))) {
       out.push({ id: 'p' + p.id, cat: 'payments', icon: 'wallet', title: `${name(p.homeownerId)} paid ${peso(p.amount)}`, body: `Dues for ${fmtPeriod(p.period)} · ${METHOD_LABEL[p.method]}`, at: `${p.paidAt}T${p.time}`, href: `/admin/payments?q=${p.receipt}` });
     }
     for (const r of db.reservations.filter((x) => x.createdAt >= addDays(TODAY, -8))) {
-      out.push({ id: 'r' + r.id, cat: 'bookings', icon: 'calendar', title: `${facility(r.facility).name} request from ${name(r.homeownerId)}`, body: `${fmtDateShort(r.date)} · ${fmtTimeRange(r.start, r.end)}`, at: `${r.createdAt}T10:00`, href: `/admin/bookings` });
+      out.push({ id: 'r' + r.id, cat: 'bookings', icon: 'calendar', title: `${facility(r.facility).name} request from ${name(r.homeownerId)}`, body: `${fmtDateShort(r.date)} · ${fmtTimeRange(r.start, r.end)}`, at: r.requestedAt ?? `${r.createdAt}T10:00`, href: `/admin/bookings?q=${r.ref}` });
     }
     for (const b of db.eqBookings.filter((x) => x.createdAt >= addDays(TODAY, -8))) {
-      out.push({ id: 'e' + b.id, cat: 'bookings', icon: 'package', title: `Equipment booking ${b.ref}`, body: eqItemsLabel(b), at: `${b.createdAt}T11:00`, href: `/admin/bookings?tab=equipment` });
+      out.push({ id: 'e' + b.id, cat: 'bookings', icon: 'package', title: `Equipment booking from ${name(b.homeownerId)}`, body: `${b.ref} · ${eqItemsLabel(b)} · ${EQ_STATE_LABEL[b.state]}`, at: b.requestedAt ?? `${b.createdAt}T11:00`, href: `/admin/bookings?tab=equipment&q=${b.ref}` });
     }
     for (const f of db.feedback.filter((x) => x.createdAt >= addDays(TODAY, -10) + 'T00:00')) {
       out.push({ id: 'f' + f.id, cat: 'feedback', icon: f.type === 'incident' ? 'alert' : 'message', title: `${f.type === 'incident' ? 'Incident report' : f.type === 'concern' ? 'Concern' : 'Suggestion'}: ${f.subject}`, body: name(f.homeownerId), at: f.createdAt, href: `/admin/feedback?id=${f.id}` });
@@ -332,10 +381,10 @@ export function notifications(db: Db, role: 'admin' | 'resident'): Notification[
       out.push({ id: 'p' + p.id, cat: 'payments', icon: 'receipt', title: `Payment received — ${fmtPeriod(p.period)}`, body: `${peso(p.amount)} · ${p.receipt}`, at: `${p.paidAt}T${p.time}`, href: `/dues` });
     }
     for (const r of db.reservations.filter((x) => x.homeownerId === mine)) {
-      out.push({ id: 'r' + r.id, cat: 'bookings', icon: 'calendar', title: `${facility(r.facility).name} booking ${r.status === 'approved' ? 'approved' : r.status === 'rejected' ? 'not approved' : 'received'}`, body: `${fmtDateShort(r.date)} · ${fmtTimeRange(r.start, r.end)}`, at: `${r.createdAt}T10:00`, href: `/reserve` });
+      out.push({ id: 'r' + r.id, cat: 'bookings', icon: 'calendar', title: `${facility(r.facility).name} booking ${r.status === 'approved' ? 'approved' : r.status === 'rejected' ? 'not approved' : 'received'}`, body: `${fmtDateShort(r.date)} · ${fmtTimeRange(r.start, r.end)}`, at: r.requestedAt ?? `${r.createdAt}T10:00`, href: `/reserve` });
     }
     for (const b of db.eqBookings.filter((x) => x.homeownerId === mine)) {
-      out.push({ id: 'e' + b.id, cat: 'bookings', icon: 'package', title: `Equipment ${b.ref}`, body: eqItemsLabel(b), at: `${b.createdAt}T11:00`, href: `/equipment` });
+      out.push({ id: 'e' + b.id, cat: 'bookings', icon: 'package', title: `Equipment ${b.ref} · ${EQ_STATE_LABEL[b.state]}`, body: eqItemsLabel(b), at: b.requestedAt ?? `${b.createdAt}T11:00`, href: `/equipment` });
     }
     for (const f of db.feedback.filter((x) => x.homeownerId === mine && x.repliedAt)) {
       out.push({ id: 'f' + f.id, cat: 'feedback', icon: 'message', title: `The HOA replied: ${f.subject}`, body: f.reply.slice(0, 80), at: f.repliedAt!, href: `/feedback?id=${f.id}` });

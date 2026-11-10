@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ConfirmDialog, Dialog } from '@/components/dialog';
 import { Icon } from '@/components/icons';
 import { ReceiptDialog } from '@/components/receipt';
@@ -24,6 +24,9 @@ export default function Bookings() {
   const params = useSearchParams();
   const { db } = useData();
   const [tab, setTab] = useState<Tab>((params.get('tab') as Tab) || 'spaces');
+  // Notification and palette links (?tab=…&q=REF) also work when this page is already open.
+  const linkQ = params.get('q') ?? '';
+  useEffect(() => setTab((params.get('tab') as Tab) || 'spaces'), [params]);
   return (
     <div className="page">
       <PageHead eyebrow="Bookings" title="Facilities & equipment" lede="Approve venue requests, hand over equipment and keep the catalog accurate." />
@@ -37,8 +40,8 @@ export default function Bookings() {
           { value: 'inventory', label: 'Inventory', count: db.equipment.length },
         ]}
       />
-      {tab === 'spaces' && <Spaces />}
-      {tab === 'equipment' && <EquipmentBookings />}
+      {tab === 'spaces' && <Spaces key={linkQ} initialQ={linkQ} />}
+      {tab === 'equipment' && <EquipmentBookings key={linkQ} initialQ={linkQ} />}
       {tab === 'inventory' && <Inventory />}
     </div>
   );
@@ -110,13 +113,13 @@ function Occupancy() {
   );
 }
 
-function Spaces() {
+function Spaces({ initialQ }: { initialQ: string }) {
   const { db } = useData();
   const { run } = useAction();
   const router = useRouter();
   const toast = useToast();
   const [view, setView] = useState<'active' | 'archive'>('active');
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(initialQ);
   const [street, setStreet] = useState('all');
   const [fac, setFac] = useState('all');
   const [page, setPage] = useState(1);
@@ -346,21 +349,23 @@ const STATE_OPTIONS: [EqState | 'all', string][] = [
   ['payment_review', 'Payment review'],
 ];
 
-function EquipmentBookings() {
+function EquipmentBookings({ initialQ }: { initialQ: string }) {
   const { db } = useData();
   const { run, pending } = useAction();
   const toast = useToast();
   const [state, setState] = useState<EqState | 'all'>('all');
   const [street, setStreet] = useState('all');
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(initialQ);
   const [page, setPage] = useState(1);
   const [detail, setDetail] = useState<number | null>(null);
   const [cancel, setCancel] = useState<EqBooking | null>(null);
 
+  // Overdue pick-ups first, then bookings that need an officer, then the newest requests.
+  const needsAction = (b: EqBooking) => b.state === 'payment_review' || b.state === 'cancel_requested' || b.finance === 'refund_due';
   const rows = db.eqBookings
     .filter((b) => (state === 'all' || b.state === state) && (street === 'all' || homeowner(db, b.homeownerId)?.street === street))
     .filter((b) => !q || `${b.ref} ${homeowner(db, b.homeownerId)?.name}`.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => Number(isOverdue(b)) - Number(isOverdue(a)) || b.start.localeCompare(a.start));
+    .sort((a, b) => Number(isOverdue(b)) - Number(isOverdue(a)) || Number(needsAction(b)) - Number(needsAction(a)) || (b.requestedAt ?? b.createdAt).localeCompare(a.requestedAt ?? a.createdAt));
   const pg = paginate(rows, page, 20);
 
   const transition = async (b: EqBooking, action: 'pickup' | 'return' | 'cancel', done: string) => {

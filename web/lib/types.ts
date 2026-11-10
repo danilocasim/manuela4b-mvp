@@ -27,6 +27,8 @@ export interface Homeowner {
   /** First billed month (YYYY-MM). Null until an application is verified. */
   duesStart: string | null;
   createdAt: string;
+  /** Manila YYYY-MM-DDTHH:MM the record was created (applications, notifications). */
+  createdStamp?: string;
   ownership: Ownership;
   emergency: { name: string; phone: string; relation: string };
   household: Person[];
@@ -81,6 +83,8 @@ export interface Reservation {
   review: 'conflict' | null;
   archived: boolean;
   createdAt: string;
+  /** Manila YYYY-MM-DDTHH:MM the request was made. */
+  requestedAt?: string;
   purpose: string;
 }
 
@@ -130,6 +134,8 @@ export interface EqBooking {
   returnedAt: string | null;
   paidAt: string | null;
   createdAt: string;
+  /** Manila YYYY-MM-DDTHH:MM the booking was made. */
+  requestedAt?: string;
   checkoutRef: string;
 }
 
