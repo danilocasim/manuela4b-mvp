@@ -18,6 +18,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ job: string }>
   const db = adminClient();
 
   if (job === 'reconcile-payments') {
+    // Runbook "Replay or recover a missed webhook": re-fetch one attempt, whatever its status.
+    const one = new URL(req.url).searchParams.get('attempt');
+    if (one !== null) {
+      const id = Number(one);
+      if (!Number.isSafeInteger(id) || id <= 0) return Response.json({ error: 'invalid_attempt' }, { status: 400 });
+      const r = await reconcileAttempt(id);
+      console.log(`[jobs] reconcile attempt ${id}`, JSON.stringify(r));
+      return Response.json({ attempt: id, ...r });
+    }
     // Open attempts older than 5 minutes that were not checked in the last 5 minutes.
     const cutoff = new Date(Date.now() - 5 * 60_000).toISOString();
     const { data } = await db

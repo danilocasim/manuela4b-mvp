@@ -1,6 +1,8 @@
 # Runbooks
 
-These are draft operating procedures, to be finished and rehearsed in P12.6–P12.7. Each runbook lists **when** to use it, the **steps**, and **how you know it worked**. Never paste secret values into tickets or chat while following them.
+Operating procedures for the Coolify stack. They match the staging build; production uses the same steps with production values (P12.1). Each runbook lists **when** to use it, the **steps**, and **how you know it worked**. Never paste secret values into tickets or chat while following them.
+
+Commands that need the service role read two variables from your shell, copied from Coolify for that environment: `SUPABASE_URL` (the Kong URL, e.g. `https://api-manuela4b.46.225.143.160.sslip.io` on staging) and `SUPABASE_SERVICE_ROLE_KEY` (Supabase service → environment `SERVICE_SUPABASESERVICE_KEY`). They run from a laptop over HTTPS; no SSH or database port is needed.
 
 ---
 
@@ -9,7 +11,7 @@ These are draft operating procedures, to be finished and rehearsed in P12.6–P1
 **When:** releasing a new version.
 
 1. **Staging:** merge to `main`. Coolify auto-deploys. Wait for the deployment to go green and the health check to pass.
-2. Run the staging smoke tests (Playwright smoke suite, or by hand: sign in as an officer and as a resident, open the dashboard and dues).
+2. Run the staging smoke test by hand: sign in as an officer and as a resident, open the dashboard and dues.
 3. **Production:** tag the release (`vYYYY.MM.DD-N`) → Coolify → `web` (production) → **Deploy** → choose the tag.
 4. If the release has migrations: apply them to production **before** deploying (see [Apply migrations](#apply-migrations)). Migrations must be backward compatible with the running version.
 
@@ -26,22 +28,21 @@ These are draft operating procedures, to be finished and rehearsed in P12.6–P1
 
 ## Apply migrations
 
-1. Open the DB tunnel ([coolify-setup.md](./coolify-setup.md#db-tunnel)).
-2. `supabase migration list --db-url "$SUPABASE_DB_URL_<ENV>"` and confirm only the expected pending ones are listed.
-3. Production only: run **Backup now** on the Supabase DB in Coolify and wait for success.
-4. `supabase db push --db-url "$SUPABASE_DB_URL_<ENV>"`.
-5. Close the tunnel.
+1. `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… pnpm --dir web db:apply --dry` lists every migration: `=` applied, `~` pending. Confirm only the expected ones are pending.
+2. Production only: run **Backup now** on the Supabase DB in Coolify and wait for success.
+3. Run it again without `--dry`. Each pending file runs through postgres-meta and is recorded in `supabase_migrations.schema_migrations`.
+4. Regenerate the types locally (`pnpm db:types`) if the migration is new, and commit them with the code.
 
-**Worked when:** `migration list` shows everything applied, and the pgTAP read-only checks pass against the environment.
+**Worked when:** a second `--dry` run lists every file with `=`, and the app pages that use the change load.
 
 ## Restore the database from backup
 
 **When:** data loss or corruption. Also every quarter as a drill, into **staging only**.
 
 1. Decide the target: the **staging** Supabase (drill or inspection), or production (incident; owner approval required).
-2. Download the chosen backup from S3 (Coolify → Supabase DB → Backups, or straight from the bucket).
+2. Get the backup file: Coolify → Supabase service → `supabase-db` → Backups (or the S3 bucket once O8 is set up).
 3. Stop `web` for that environment (Coolify → Stop), so nothing writes during the restore.
-4. Through the tunnel: `pg_restore --clean --if-exists --no-owner -d "$DB_URL" <file>` (or `psql` for plain dumps). Include the `auth` and `storage` schemas.
+4. Coolify → Supabase service → `supabase-db` → **Import backup**, and choose the file. The dump includes the `auth` and `storage` schemas.
 5. Restore the Storage files volume from its volume backup when files were affected.
 6. Start `web`. Run the reconciliation SQL ([legacy-migration.md §5](./legacy-migration.md#5-reconciliation-p113-and-the-cutover)) for money totals.
 7. Production only: re-fetch every PayMongo payment since the backup time (run `reconcile-payments` with a wider window) so no paid money is lost.
@@ -72,8 +73,10 @@ Rotate one secret at a time; each has its own blast radius.
 **When:** PayMongo shows a paid payment with no receipt in the app.
 
 1. Look in `webhook_events` for the event id. If it has an `error`, fix the cause first.
-2. Run **Run now** on the `reconcile-payments` scheduled task. It re-fetches every open attempt.
-3. If the attempt was already `expired`: in the admin UI, open the payment's attempt → **Refresh payment** (it re-fetches from PayMongo and settles idempotently). If there is no attempt (a legacy session), import it with `scripts/import-legacy/delta-payments.ts`.
+2. Find the attempt (`payment_attempts.checkout_id` = the PayMongo checkout session id), then re-fetch it from PayMongo and settle it. This is idempotent and works for `created`, `expired` and `failed` attempts:
+   `curl -X POST -H "Authorization: Bearer $CRON_SECRET" "https://<web host>/api/jobs/reconcile-payments?attempt=<id>"`
+   It returns the outcome: `paid` (dues), `approved` / `conflict` / `rejected_paid` (facility), `confirmed` / `payment_review` (equipment), `review`, `already_settled`, `pending` or `expired`.
+3. For equipment bookings an officer can also press **Refresh payment** in Facilities & equipment. Legacy checkout sessions with no attempt are handled by the P11 import scripts.
 
 **Worked when:** the receipt exists, the resident's balance is updated, and exactly one E6 email was sent.
 
@@ -86,7 +89,7 @@ Rotate one secret at a time; each has its own blast radius.
 
 ## Add an officer
 
-1. `pnpm tsx scripts/create-admin.ts --email <hoa-officer@…> --name "<Full Name>" --env <env>`. It runs with the service role, through the tunnel or inside the `web` container via Coolify **Terminal**.
+1. `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… bun scripts/create-admin.ts --email <hoa-officer@…> --name "<Full Name>" --title "<Title>" --invite` (from `web/`).
 2. The officer receives E3, "Set your password".
 3. They sign in at `/admin/login`.
 
@@ -102,7 +105,7 @@ Rotate one secret at a time; each has its own blast radius.
 
 ## A backup failed or is missing
 
-1. The Coolify alert arrives, or `backup-freshness` reports more than 36 h.
+1. Coolify's missing-backup notification arrives (set on the backup schedule, P1.7), or the newest backup in Coolify is older than 36 h.
 2. Coolify → Supabase DB → Backups → **Backup now**, then read the execution log.
 3. Common causes: S3 credentials expired, bucket policy changed, disk full on the server. Fix the cause, then run the backup again.
 

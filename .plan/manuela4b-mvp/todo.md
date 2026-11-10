@@ -55,7 +55,7 @@ Legend: **Done** = verified on staging (or locally where noted). **Partial** = b
 | P4.10 Apply to staging | Done | `supabase_migrations.schema_migrations` lists all 5 versions. |
 | P5.1 Sign-in | Done | Username, email and phone (pending → `/application`) all work. A resident at `/admin/login` is refused. The 6th wrong password is throttled. |
 | P5.2 Application | Done | Apply → confirmation email → `/auth/confirm` → `/application` timeline. ID files are under `id-documents/<uid>/`; anonymous fetch → 400. |
-| P5.3 Auth templates | Done | Branded HTML and subjects are served from `/email-templates/*`. The fallback (web down) was not tested. |
+| P5.3 Auth templates | Done | Branded HTML and subjects are served from `/email-templates/*`. Fallback: with `web` stopped (template URL → 503), GoTrue logged `templatemailer_template_body_http_error` and still delivered the recovery email, using its cached copy of the branded template (Resend: Delivered). |
 | P5.4 Forgot password | Done | Code works once; a reused code → `otp_expired`; an unknown email gets the same "Check your email" screen; sign-in with the new password works. |
 | P5.5 Settings | Done | Avatar stored; password change works and the old password → 400. |
 | P5.6 Officers and deactivation | Done | `create-admin.ts --invite` for the officer. Set inactive bans the account and sign-in is refused; reactivation clears the ban. |
