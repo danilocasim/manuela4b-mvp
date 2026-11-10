@@ -24,7 +24,7 @@ export default function Register() {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [step, setStep] = useState(0);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<false | 'confirmed' | 'link_sent'>(false);
   const [f, setF] = useState({ name: '', username: '', email: '', contact: '', street: '', house: '', password: '', confirm: '', terms: false });
   const [files, setFiles] = useState<{ front?: Upload; back?: Upload }>({});
   const [errors, setErrors] = useState<Errors>({});
@@ -83,7 +83,7 @@ export default function Register() {
     setBusy(true);
     try {
       const r = await register(form);
-      if (r.ok) return setDone(true);
+      if (r.ok) return setDone(r.data.confirmed ? 'confirmed' : 'link_sent');
       if (r.field && r.field in STEP_OF) {
         setStep(STEP_OF[r.field]);
         setErrors({ [r.field]: r.error });
@@ -104,9 +104,15 @@ export default function Register() {
         </div>
         <h1 className="mt-16">Application received</h1>
         <p className="lede">An HOA officer will check your ID and address. Most applications are reviewed within 2–3 days.</p>
-        <Notice tone="info" icon="mail">
-          We sent a confirmation link to <strong>{f.email}</strong>. Open it to confirm your email — officers review confirmed applications.
-        </Notice>
+        {done === 'confirmed' ? (
+          <Notice tone="info" icon="checkCircle">
+            Your email <strong>{f.email}</strong> is confirmed and you&apos;re signed in. Check your application status any time.
+          </Notice>
+        ) : (
+          <Notice tone="info" icon="mail">
+            We sent a confirmation link to <strong>{f.email}</strong>. Open it to confirm your email — officers review confirmed applications.
+          </Notice>
+        )}
         <ol className="track mt-24">
           <li className="is-done">
             <span className="track-dot">

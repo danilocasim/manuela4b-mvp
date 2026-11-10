@@ -91,7 +91,7 @@ const ID_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_ID = 5 * 1024 * 1024;
 const extOf = (t: string) => (t === 'image/png' ? 'png' : t === 'image/webp' ? 'webp' : 'jpg');
 
-export async function register(form: FormData): Promise<ActionResult<{ email: string }>> {
+export async function register(form: FormData): Promise<ActionResult<{ email: string; confirmed: boolean }>> {
   const g = (k: string) => String(form.get(k) ?? '').trim();
   const name = g('name').replace(/\s+/g, ' ');
   const parts = name.split(' ');
@@ -136,8 +136,11 @@ export async function register(form: FormData): Promise<ActionResult<{ email: st
     },
   });
   if (error || !data.user) {
-    console.error('[register] signUp failed', error?.message);
+    console.error('[register] signUp failed', error?.code, error?.message);
     if (error?.code === 'weak_password') return fail('Choose a stronger password.', 'weak', 'password');
+    if (error?.code === 'over_email_send_rate_limit' || error?.status === 429) return fail('Too many sign-up emails right now. Try again in a few minutes.', 'rate_limited');
+    // GoTrue rolls the signup back when the confirmation email can't be sent.
+    if (/sending confirmation email/i.test(error?.message ?? '')) return fail("We couldn't send the confirmation email to this address, so the account wasn't created. Try again later or contact the HOA office.", 'email_failed');
     return fail("We couldn't create the account. Check the details and try again.", 'signup_failed');
   }
   if (!data.user.identities?.length) return fail('An account with this email already exists. Sign in or reset your password.', 'taken', 'email');
@@ -162,7 +165,8 @@ export async function register(form: FormData): Promise<ActionResult<{ email: st
     if (prof?.homeowner_id) await db.from('homeowners').delete().eq('id', prof.homeowner_id);
     return fail("We couldn't upload your ID. Check the images and try again.", 'upload_failed');
   }
-  return ok({ email });
+  // With auto-confirm on (staging until a sending domain exists, D24) GoTrue signs the user in right away.
+  return ok({ email, confirmed: !!data.session });
 }
 
 export async function resendConfirmation(email: string): Promise<ActionResult<null>> {
