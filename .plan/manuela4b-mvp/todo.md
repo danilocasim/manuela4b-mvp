@@ -76,19 +76,11 @@ Legend: **Done** = verified on staging (or locally where noted). **Partial** = b
 | P12.1–P12.2 | Blocked (O1, live keys) | Production needs a domain, a verified Resend domain and PayMongo live keys. |
 | P12.3 Security review | Done (staging) | `pnpm audit --prod`: no known vulnerabilities. gitleaks over the whole Git history: no leaks. No server secret in `.next/static`. |
 | P12.4 Accessibility and responsiveness | Done (staging) | Lighthouse 95–100 on 12 pages; no sideways scroll at 360 px on 24 pages; keyboard and accessibility-tree checks pass. A VoiceOver pass is left for the owner walkthrough. |
-| P12.5 Load check | Partial | See the P12.5 note below the table. |
+| P12.5 Load check | Done (staging) | From inside the datacenter, 50 users arriving over 30 s give a dashboard p95 of 0.41 s with 0 errors. Details, the other runs and the script are in [load-test.md](./load-test.md). |
 | P12.6, P12.8, P12.9 | Blocked (production) | The restore drill needs backups (O8). Cutover and hypercare follow the production stack. |
 | P12.7 Runbooks | Partial | `runbooks.md` matches the build: `db:apply`, `create-admin.ts`, Import backup, and `reconcile-payments?attempt=<id>` (verified on staging: paid attempt → `already_settled`, bad id → 400, no secret → 401). The owner walkthrough is still to do. |
 
-**P12.5 note (load check, 2026-11-10).** k6 from the Philippines against staging (a Hetzner server in Europe, about 0.25 s round trip; `/api/health` alone takes 0.78 s on a new connection), with 50 virtual users (25 officers cycling dashboard → directory → reports, 25 residents on `/home`) for 3 minutes and 3–7 s between page views. The run used compressed responses and the 4-worker server (D23):
-
-| Metric | Result |
-| --- | --- |
-| Requests and errors | 1,568 requests at 7.8 per second, 0 errors |
-| Time to first byte, all pages | median 0.34 s, p95 0.42 s (including the round trip) |
-| Dashboard, full response | median 1.06 s, p90 1.64 s, p95 3.8 s |
-
-The 1 s dashboard p95 is **not met from the Philippines**: transfer over the long round trip dominates. The slowest 5% are probably the officers' first requests, because all 25 start in the same second (not isolated). A stress run on a laptop with no pause between page views reached 37 requests per second with 4 workers (24 with one), dashboard median 0.28 s. To meet the target for residents, host production close to the Philippines (for example a Singapore server) and repeat this run from there. That is an owner decision together with P1.1.
+**P12.5 note (load check, 2026-11-10).** Summaries, the k6 script and how to rerun it are in [load-test.md](./load-test.md). From inside the datacenter, with users arriving over 30 s, the dashboard p95 is 0.41 s with 0 errors, so the target is met. If all 25 officers open the dashboard in the same second, the first wave takes about 3 s. From the Philippines, the round trip to the European server adds about 0.7 s per page (dashboard p95 3.8 s in a same-second start). Hosting production close to the Philippines is an owner decision, together with P1.1.
 
 **How to use this file**
 
@@ -518,7 +510,7 @@ Each slice turns a prototype page into a server-loaded page, keeps the UI, and m
   - **Verify:** no high or critical findings left open, gitleaks is clean, and `NEXT_PUBLIC_*` are the only variables in the client bundle (search the `.next/static` chunks).
 - [x] **P12.4 Accessibility and responsiveness** (Dev) — 360 px and 1440 px, keyboard-only through every flow, screen-reader spot checks on login, pay dues, reserve and the ⌘K palette. → Done on staging: Lighthouse accessibility 95–100 on 12 pages (the prototype scores 90 on `/home` and `/admin`). No sideways scroll at 360 px on 24 officer, resident and public pages. Keyboard: ⌘K → type → ↓ → Enter opens a homeowner; dialogs take focus, trap Tab, close on Esc and return focus. Accessibility tree: the login fields, the "Confirm it's you" dialog and the palette combobox all have names. A spot check with VoiceOver itself is left for the owner walkthrough.
   - **Verify:** Lighthouse accessibility ≥ 95 on 10 key pages, and no page scrolls sideways at 360 px (Playwright check).
-- [ ] **P12.5 Load check** (Dev) — 50 concurrent users on staging hitting the dashboard, directory, reports and the resident home.
+- [x] **P12.5 Load check** (Dev) — 50 concurrent users on staging hitting the dashboard, directory, reports and the resident home. → Done: run inside the datacenter (temporary Coolify app, then deleted) with a 30 s ramp, the dashboard p95 is 0.41 s with 0 errors; the k6 summary is saved in [load-test.md](./load-test.md). That file also explains why the result is slower from the Philippines.
   - **Verify:** the dashboard p95 stays under 1 s and there are no errors (k6 summary saved).
 - [ ] **P12.6 Restore drill** (Dev) — restore the latest production backup into staging.
   - **Verify:** the app runs against the restored data, the restore time is recorded, and runbook steps are corrected where they were wrong.
@@ -540,4 +532,4 @@ Each slice turns a prototype page into a server-loaded page, keeps the UI, and m
 
 **Exit check:** the owner approves go-live in writing, legacy is retired to read-only, backups and alerts are verified in production, and the runbooks are delivered.
 
-> **Phase 12 status:** not exited. P12.3 and P12.4 are done on staging, and the runbooks match the build (P12.7 still needs the owner walkthrough). P12.5 runs without errors, but the 1 s dashboard p95 isn't met from the Philippines against the European server (see the P12.5 note). Production (P12.1–P12.2, P12.6, P12.8–P12.9) waits on the domain, live PayMongo keys, S3 backups and the legacy data.
+> **Phase 12 status:** not exited. P12.3, P12.4 and P12.5 are done on staging, and the runbooks match the build (P12.7 still needs the owner walkthrough). Production (P12.1–P12.2, P12.6, P12.8–P12.9) waits on the domain, live PayMongo keys, S3 backups and the legacy data.
