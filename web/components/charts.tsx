@@ -180,24 +180,40 @@ export function LineChart({ points, label, height = 240, format = pesoShort, lab
   );
 }
 
+/** Width of `text` in em at the donut's center font (digits ≈ 0.6em; separators narrower). */
+const emWidth = (text: string) => [...text].reduce((w, ch) => w + (/[0-9]/.test(ch) ? 0.6 : /[.,:]/.test(ch) ? 0.3 : ch === ' ' ? 0.28 : 0.64), 0);
+
+// Geometry (viewBox units): circumference 100 at r = 15.915, so dash lengths read as percentages.
+const DONUT_PX = 160;
+const RING = 5;
+const HOLE_PX = ((15.915 - RING / 2) * 2 * DONUT_PX) / 42;
+const SEGMENT_GAP = 0.8;
+
 export function Donut({ items, center, sub, label }: { items: { label: string; value: number; color: string; display?: string }[]; center: ReactNode; sub: string; label: string }) {
   const total = items.reduce((s, i) => s + i.value, 0);
+  const visible = items.filter((i) => i.value > 0).length;
+  const gap = visible > 1 ? SEGMENT_GAP : 0;
+  // Shrink long center values (e.g. ₱187,750) so they stay inside the ring.
+  const centerText = typeof center === 'string' || typeof center === 'number' ? String(center) : '';
+  const centerSize = centerText ? Math.min(24, Math.floor((HOLE_PX * 0.8) / Math.max(1, emWidth(centerText)))) : 24;
   let offset = 0;
   return (
     <figure className="chart donut-wrap" aria-label={label}>
-      <div className="donut">
+      <div className="donut" style={{ width: DONUT_PX, height: DONUT_PX }}>
         <svg viewBox="0 0 42 42" aria-hidden="true">
-          <circle cx="21" cy="21" r="15.915" fill="none" stroke="var(--surface-3)" strokeWidth="6" />
+          <circle cx="21" cy="21" r="15.915" fill="none" stroke="var(--surface-3)" strokeWidth={RING} />
           {total > 0 &&
             items.map((it) => {
               const pct = (it.value / total) * 100;
-              const el = <circle key={it.label} cx="21" cy="21" r="15.915" fill="none" stroke={it.color} strokeWidth="6" strokeDasharray={`${pct} ${100 - pct}`} strokeDashoffset={-offset} />;
+              if (pct <= 0) return null;
+              const dash = Math.max(pct - gap, 0.4);
+              const el = <circle key={it.label} cx="21" cy="21" r="15.915" fill="none" stroke={it.color} strokeWidth={RING} strokeDasharray={`${dash} ${100 - dash}`} strokeDashoffset={-(offset + gap / 2)} />;
               offset += pct;
               return el;
             })}
         </svg>
-        <div className="donut-center">
-          <strong>{center}</strong>
+        <div className="donut-center" style={{ maxWidth: HOLE_PX }}>
+          <strong style={{ fontSize: centerSize }}>{center}</strong>
           <small>{sub}</small>
         </div>
       </div>

@@ -2361,8 +2361,7 @@ a.tile:focus-visible {
   flex-wrap: wrap;
 }
 .donut {
-  width: 148px;
-  height: 148px;
+  /* width/height come from DONUT_PX in components/charts.tsx (the center label is sized from it) */
   flex: none;
   position: relative;
 }
@@ -2374,15 +2373,19 @@ a.tile:focus-visible {
 .donut-center {
   position: absolute;
   inset: 0;
+  margin: auto;
   display: grid;
   place-content: center;
+  gap: 2px;
   text-align: center;
 }
 .donut-center strong {
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 660;
+  line-height: 1.1;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .donut-center small {
   font-size: 12px;
