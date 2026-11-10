@@ -11,9 +11,6 @@ import { Icon } from './icons';
 import { Notice } from './ui';
 import { useToast } from './toast';
 
-/** Client hint only: the server decides whether a verified, unconsumed code exists. */
-let verifiedUntil = 0;
-
 export function OtpInput({ value, onChange, invalid, label = 'Verification code' }: { value: string; onChange: (v: string) => void; invalid?: boolean; label?: string }) {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
   const digits = Array.from({ length: 6 }, (_, i) => value[i] ?? '');
@@ -106,7 +103,6 @@ function PayVerifyDialog({ onClose, onVerified }: { onClose: () => void; onVerif
     const r = await verifyPayCode(code);
     setBusy(false);
     if (!r.ok) return setError(r.error);
-    verifiedUntil = Date.now() + 10 * 60_000;
     onVerified();
   };
 
@@ -190,14 +186,12 @@ export function usePayFlow() {
     setBusy(true);
     const r = await startCheckout(toPayIntent(intent));
     if (r.ok) {
-      verifiedUntil = 0; // one checkout consumes the verification
       toast('Opening PayMongo checkout…');
       window.location.assign(r.data.url);
       return;
     }
     setBusy(false);
     if (r.code === 'step_up_required') {
-      verifiedUntil = 0;
       setPending(intent);
       return;
     }
@@ -205,8 +199,8 @@ export function usePayFlow() {
   };
   const start = (intent: CheckoutIntent) => {
     if (busy) return;
-    if (Date.now() < verifiedUntil) void go(intent);
-    else setPending(intent);
+    // The server answers `step_up_required` when a code is needed; with the code switched off it goes straight to checkout.
+    void go(intent);
   };
   const dialog = pending ? (
     <PayVerifyDialog

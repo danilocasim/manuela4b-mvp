@@ -83,6 +83,20 @@ export async function startCheckout(intent: PayIntent): Promise<ActionResult<{ u
   if (!Number.isSafeInteger(target) || target <= 0) return fail('Choose what to pay for.', 'invalid_target');
 
   const db = adminClient();
+  if (env().PAYMENT_STEP_UP === 'off') {
+    // Step-up switched off (test mode only, D25): record a pre-verified challenge so the database
+    // rule "one verified code per checkout" still holds and the attempt shows how it was authorised.
+    const now = new Date();
+    const { error: chErr } = await db.from('payment_challenges').insert({
+      user_id: s.userId,
+      code_hash: 'step-up-off',
+      expires_at: new Date(now.getTime() + CODE_TTL_MS).toISOString(),
+      sends: 0,
+      last_sent_at: now.toISOString(),
+      verified_at: now.toISOString(),
+    });
+    if (chErr) return dbError(chErr);
+  }
   const { data, error } = await db.rpc('create_payment_attempt', { p_user: s.userId, p_purpose: intent.purpose, p_target: target, p_method: intent.method, p_mode: env().PAYMONGO_MODE });
   if (error) {
     if (error.message === 'step_up_required') return fail('Confirm the email code first.', 'step_up_required');

@@ -83,4 +83,10 @@ describe('environment schema (P3.3)', () => {
   it('refuses a live key in a test-mode environment', () => {
     expect(() => parseEnv({ ...base, PAYMONGO_SECRET_KEY: 'sk_live_' + 'd'.repeat(20) })).toThrow(/PAYMONGO_MODE/);
   });
+
+  it('keeps the payment code on by default and never lets it be switched off in live mode', () => {
+    expect(parseEnv(base).PAYMENT_STEP_UP).toBe('on');
+    expect(parseEnv({ ...base, PAYMENT_STEP_UP: 'off' }).PAYMENT_STEP_UP).toBe('off');
+    expect(() => parseEnv({ ...base, PAYMENT_STEP_UP: 'off', PAYMONGO_MODE: 'live', PAYMONGO_SECRET_KEY: 'sk_live_' + 'd'.repeat(20) })).toThrow(/PAYMENT_STEP_UP/);
+  });
 });
