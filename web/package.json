@@ -2,6 +2,7 @@
   "name": "manuela4b-web",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@9.15.9",
   "description": "Manuela 4B HOA portal: Next.js on self-hosted Supabase, PayMongo and Resend.",
   "scripts": {
     "dev": "next dev",
@@ -9,8 +10,10 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:seed:gen": "node --experimental-strip-types scripts/gen-seed.ts > supabase/seed.sql",
-    "db:test": "supabase test db"
+    "db:seed:gen": "bun scripts/gen-seed.ts > supabase/seed.sql",
+    "db:test": "supabase test db",
+    "db:apply": "bun scripts/db-apply.ts",
+    "email:templates": "bun scripts/gen-email-templates.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

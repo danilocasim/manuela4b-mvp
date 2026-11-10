@@ -53,10 +53,10 @@ const app = () => env().APP_URL.replace(/\/$/, '');
 export const paymentCodeMail = (to: string, code: string, challengeId: number, sendNo: number): Mail => ({
   kind: 'payment_code',
   to,
-  subject: `Your payment code: ${code}`,
+  subject: 'Your Manuela 4B payment code',
   idempotencyKey: `challenge/${challengeId}/${sendNo}`,
   html: emailHtml({
-    preheader: `Your Manuela 4B payment code is ${code}. It expires in 10 minutes.`,
+    preheader: 'Your one-time payment code. It expires in 10 minutes.',
     heading: 'Confirm your payment',
     body: `<p style="margin:0">Use this code to continue to checkout. It expires in <strong>10 minutes</strong> and works for one checkout.</p>${codeBlock(code)}<p style="margin:0">The HOA will never ask for this code by phone or chat.</p>`,
     footnote: "Didn't try to pay? Ignore this email and consider changing your password.",
