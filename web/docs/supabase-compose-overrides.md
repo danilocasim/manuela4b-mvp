@@ -20,7 +20,7 @@ The template doesn't pass these GoTrue settings through, so they were added to t
 | --- | --- |
 | `GOTRUE_SITE_URL` | the `web` URL, e.g. `https://manuela4b.46.225.143.160.sslip.io` |
 | `ADDITIONAL_REDIRECT_URLS` | `<web URL>/**` |
-| `ENABLE_EMAIL_AUTOCONFIRM` | `false` |
+| `ENABLE_EMAIL_AUTOCONFIRM` | `false` in production. **Staging: `true`** until a sending domain is verified (D24); set it back to `false` and restart the service afterwards. |
 | `ENABLE_PHONE_SIGNUP`, `ENABLE_PHONE_AUTOCONFIRM` | `false` |
 | `DISABLE_SIGNUP` | `false` (residents apply themselves) |
 | `JWT_EXPIRY` | template default (`3600`) |

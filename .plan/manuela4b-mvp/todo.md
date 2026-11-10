@@ -32,7 +32,7 @@ Legend: **Done** = verified on staging (or locally where noted). **Partial** = b
 | P1.3 Staging DNS | Done (alternative) | sslip.io resolves to 46.225.143.160. The PayMongo webhook uses a dyn.addr.tools name, because PayMongo's firewall rejects sslip.io (D19). |
 | P1.4 Supabase service | Done | `/auth/v1/health` → 200, `/rest/v1/` → 200, all components healthy. |
 | P1.5 Lock down Studio | Done | Kong root → 401 with no or wrong basic auth. Ports 5432 and 6543 are not reachable from outside. |
-| P1.6 Auth base settings | Done | `/auth/v1/settings`: `mailer_autoconfirm:false`, `disable_signup:false`, `phone:false`. OTP 6 digits / 600 s and SMTP limits are added in the compose. |
+| P1.6 Auth base settings | Done | `/auth/v1/settings`: `disable_signup:false`, `phone:false`. OTP 6 digits / 600 s and SMTP limits are added in the compose. Since 2026-11-11 staging runs with `mailer_autoconfirm:true` (D24) until a sending domain exists; production keeps it off. |
 | P1.7 Backups | Blocked (O8) | No S3 provider chosen. |
 | P1.8 Alerts | Blocked (Owner) | No Coolify notification channel is enabled for the team. |
 | P1.9 DB access | Done (D16) | `pnpm db:apply` runs migrations over HTTPS through postgres-meta. There is no SSH access. |
@@ -54,7 +54,7 @@ Legend: **Done** = verified on staging (or locally where noted). **Partial** = b
 | P4.9 Seed | Done | Staging: 75 active, 4 pending, Maria 50000 centavos (before the test payments). |
 | P4.10 Apply to staging | Done | `supabase_migrations.schema_migrations` lists all 6 versions (`pnpm db:apply`). |
 | P5.1 Sign-in | Done | Username, email and phone (pending → `/application`) all work. A resident at `/admin/login` is refused. The 6th wrong password is throttled. |
-| P5.2 Application | Done | Apply → confirmation email → `/auth/confirm` → `/application` timeline. ID files are under `id-documents/<uid>/`; anonymous fetch → 400. |
+| P5.2 Application | Done | Apply → confirmation email → `/auth/confirm` → `/application` timeline (verified with a test inbox). ID files are under `id-documents/<uid>/`; anonymous fetch → 400. Since D24 (2026-11-11), staging skips the confirmation email: an applicant at any address is signed in and lands on `/application`, and approval works even though the approval email to a non-test address fails (logged, not blocking). |
 | P5.3 Auth templates | Done | Branded HTML and subjects are served from `/email-templates/*`. Fallback: with `web` stopped (template URL → 503), GoTrue logged `templatemailer_template_body_http_error` and still delivered the recovery email, using its cached copy of the branded template (Resend: Delivered). |
 | P5.4 Forgot password | Done | Code works once; a reused code → `otp_expired`; a code after 10.4 minutes → `otp_expired`; an unknown email gets the same screen; other sessions are revoked after the reset. |
 | P5.5 Settings | Done | Password change (old password → 400); a 3 MB photo shows "Photo must be 2 MB or smaller."; sign out clears the session cookie. |
