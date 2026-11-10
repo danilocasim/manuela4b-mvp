@@ -2,7 +2,7 @@
 -- Runs against the seeded local stack: `supabase test db`.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(46);
+select plan(49);
 
 create temp table ids as
 select
@@ -68,6 +68,11 @@ select is((select text from public.activity_log where homeowner_id = 1 order by 
 select lives_ok($$select public.edit_payment((select id from public.payments where receipt_no like 'ADM-%' order by id limit 1), '2025-01-01', '2025-01-05', 12345, 'maya', 'REF-1234', 'corrected')$$, 'an officer can edit an ADM receipt');
 select throws_ok($$select public.edit_payment((select id from public.payments where receipt_no like 'PM-%' order by id limit 1), '2025-01-01', '2025-01-05', 100, 'gcash', 'x', null)$$, 'P0001', 'locked_paymongo', 'PayMongo receipts cannot be edited');
 select lives_ok($$select public.archive_homeowner(1, true)$$, 'an officer can archive a household');
+create temp table before_restore as select dues_start, prev_status from public.homeowners where id = 1;
+select lives_ok($$select public.archive_homeowner(1, false)$$, 'an officer can restore it');
+select is((select h.status::text || ' ' || h.dues_start::text from public.homeowners h where h.id = 1),
+          (select b.prev_status::text || ' ' || b.dues_start::text from before_restore b), 'restoring brings back the status and keeps dues_start (archive is visibility only)');
+select lives_ok($$select public.archive_homeowner(1, true)$$, 'archived again for the tests below');
 select lives_ok($$select public.record_admin_payment((select maria_hid from ids), '2026-10-01', public.manila_today(), 'gcash', '9012 345 678901', null)$$, 'an officer records Maria''s open October');
 select throws_ok($$select public.record_admin_payment((select maria_hid from ids), '2026-10-01', public.manila_today(), 'maya', '1111 222 333444', null)$$, 'P0001', 'already_settled', 'a second officer recording the same month gets "already settled" (P7.6)');
 reset role;
