@@ -312,7 +312,7 @@ Set these on the Coolify Supabase service (Environment Variables). Check the exa
 | Variable | Value |
 | --- | --- |
 | `SMTP_HOST` | `smtp.resend.com` |
-| `SMTP_PORT` | `465` (implicit TLS; `587` STARTTLS also works) |
+| `SMTP_PORT` | `587` (STARTTLS). The Coolify host blocks outbound `465`. |
 | `SMTP_USER` | `resend` |
 | `SMTP_PASS` | `supabase-auth-smtp-<env>` key |
 | `SMTP_ADMIN_EMAIL` | `no-reply@mail.<domain>` |

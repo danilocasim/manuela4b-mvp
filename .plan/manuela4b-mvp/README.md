@@ -2,6 +2,8 @@
 
 The production version of the Manuela 4B MIS prototype. It keeps the [`prototype/`](../../prototype) look and features and runs on **Coolify**, with **self-hosted Supabase** (Postgres, Auth, Storage) and **Resend** for email.
 
+**Status (2026-11-10):** staging is live on Coolify in PayMongo test mode at <https://manuela4b.46.225.143.160.sslip.io>, with code in `web/`. Per-task progress, evidence and blockers are in [todo.md § Status](./todo.md#status--2026-11-10-staging-build). Decisions made while building are D16–D22 in [decisions.md](./decisions.md).
+
 ## Read in this order
 
 | Doc | What it answers |

@@ -68,12 +68,13 @@ Never commit values. In Coolify they live on the app (and shared variables of th
 
 - **Supabase:** service `manuela4b-supabase-staging` (template `supabase`, Kong on `https://api-manuela4b.46.225.143.160.sslip.io`).
   The compose adds `GOTRUE_MAILER_OTP_LENGTH/EXP`, `GOTRUE_SMTP_MAX_FREQUENCY`, `GOTRUE_RATE_LIMIT_EMAIL_SENT`
-  and `GOTRUE_PASSWORD_MIN_LENGTH`; SMTP is Resend (`smtp.resend.com:465`).
+  and `GOTRUE_PASSWORD_MIN_LENGTH`; SMTP is Resend (`smtp.resend.com:587` STARTTLS — the host blocks outbound 465).
 - **web:** application `manuela4b-web-staging`, GitHub App source `danilocasim/manuela4b-mvp`, base directory `/web`,
   Dockerfile build, auto-deploy on push to `main`, health check `/api/health`.
-  Domains: `https://manuela4b.46.225.143.160.sslip.io` and `https://manuela4b-46-225-143-160.traefik.me`
-  (the PayMongo webhook uses the second one: PayMongo rejects `sslip.io` URLs).
-- **Scheduled tasks** (on the web app): `reconcile-payments` every 10 min, `expire-holds` every 15 min.
+  Domains: `https://manuela4b.46.225.143.160.sslip.io` and `https://4b29…336f.dyn.addr.tools` (full name in
+  `.plan/manuela4b-mvp/decisions.md` D19). The PayMongo webhook uses the second one, because PayMongo rejects `sslip.io` URLs.
+  The `keep-webhook-dns` task refreshes that DNS record every month (`DYN_ADDR_SECRET`).
+- **Scheduled tasks** (on the web app): `reconcile-payments` every 10 min, `expire-holds` every 15 min, `keep-webhook-dns` monthly.
 - **Migrations:** run `pnpm db:apply` against the environment before deploying code that needs them.
 
 ## Payments

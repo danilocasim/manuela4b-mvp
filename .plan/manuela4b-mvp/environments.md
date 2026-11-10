@@ -76,7 +76,7 @@ The names below are what the plan relies on. After creating the service, **check
 | `ENABLE_PHONE_SIGNUP` | `false` | No SMS. |
 | `JWT_EXPIRY` | `3600` | One-hour access tokens. |
 | `SMTP_HOST` | `smtp.resend.com` | |
-| `SMTP_PORT` | `465` | Implicit TLS. |
+| `SMTP_PORT` | `587` | STARTTLS. Outbound 465 is blocked on the Coolify host. |
 | `SMTP_USER` | `resend` | |
 | `SMTP_PASS` | Resend key `supabase-auth-smtp-<env>` | Secret. |
 | `SMTP_ADMIN_EMAIL` | `no-reply@mail.<domain>` | From address. |

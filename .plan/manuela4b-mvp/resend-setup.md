@@ -61,7 +61,7 @@ On each Supabase service, set the variables in [environments.md §4](./environme
 
 ```
 SMTP_HOST=smtp.resend.com
-SMTP_PORT=465
+SMTP_PORT=587   # STARTTLS; outbound 465 is blocked on the Coolify host
 SMTP_USER=resend
 SMTP_PASS=<supabase-auth-smtp-<env> key>
 SMTP_ADMIN_EMAIL=no-reply@mail.<domain>

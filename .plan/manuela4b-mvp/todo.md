@@ -10,6 +10,74 @@ Companion to [`architecture.md`](./architecture.md). The look and features come 
 - Migration and operations: [legacy-migration.md](./legacy-migration.md), Phase 11; [runbooks.md](./runbooks.md), Phase 12
 - Risks: [risks.md](./risks.md), reviewed at each exit check
 
+## Status — 2026-11-10 (staging build)
+
+Staging runs on Coolify in project **Manuela 4B → staging**, in PayMongo **test mode**:
+- web: <https://manuela4b.46.225.143.160.sslip.io>
+- Supabase (Kong): <https://api-manuela4b.46.225.143.160.sslip.io>
+- Repository: `danilocasim/manuela4b-mvp` (private), auto-deploy on push to `main`
+
+Hostnames use sslip.io because there is no domain yet (O1, D19). This table is the source of truth for progress; the checkboxes below stay as the original plan.
+Legend: **Done** = verified on staging (or locally where noted). **Partial** = built, with gaps listed. **Blocked** = waiting on the owner or an input.
+
+| Task | State | Evidence or blocker |
+| --- | --- | --- |
+| P0.1 Domain and DNS | Blocked (Owner) | No domain yet. sslip.io is used for staging (D19). |
+| P0.2 Open decisions | Blocked (Owner) | The defaults in decisions.md are implemented. O7: v1 Checkout Sessions with GCash and Maya, test mode. |
+| P0.3 HOA-owned accounts | Blocked (Owner) | Resend (`ibayajustin@gmail.com`), PayMongo test account, GitHub `danilocasim`. |
+| P0.4 Rotate legacy secrets | Blocked (Owner) | Staging uses the PayMongo test keys provided by the owner; rotate them before production. |
+| P0.5 One package manager | Done | `prototype/package-lock.json` removed; `web` pins `pnpm@9.15.9`. |
+| P1.1 Server capacity | Partial | Sentinel metrics can't be enabled through the API. Turn them on in Coolify → Server → Sentinel. The server already runs 2 other Supabase stacks. |
+| P1.2 Project and environments | Done | Project `Manuela 4B` has `staging` (in use) and `production` (empty). |
+| P1.3 Staging DNS | Done (alternative) | sslip.io resolves to 46.225.143.160. The PayMongo webhook uses a dyn.addr.tools name, because PayMongo's firewall rejects sslip.io (D19). |
+| P1.4 Supabase service | Done | `/auth/v1/health` → 200, `/rest/v1/` → 200, all components healthy. |
+| P1.5 Lock down Studio | Done | Kong root → 401 with no or wrong basic auth. Ports 5432 and 6543 are not reachable from outside. |
+| P1.6 Auth base settings | Done | `/auth/v1/settings`: `mailer_autoconfirm:false`, `disable_signup:false`, `phone:false`. OTP 6 digits / 600 s and SMTP limits are added in the compose. |
+| P1.7 Backups | Blocked (O8) | No S3 provider chosen. |
+| P1.8 Alerts | Blocked (Owner) | No Coolify notification channel is enabled for the team. |
+| P1.9 DB access | Done (D16) | `pnpm db:apply` runs migrations over HTTPS through postgres-meta. There is no SSH access. |
+| P2.1 Onboard Resend | Done | API keys created through the dashboard and stored only in Coolify. |
+| P2.2 Sending domain | Blocked (O1) | Mail comes from `onboarding@resend.dev`, which delivers only to the owner and `…@resend.dev` test addresses (D20). |
+| P2.3 API keys | Partial | `supabase-auth-smtp-staging` and `web-app-staging` exist (sending access). A domain restriction and the production keys need the domain. |
+| P2.4 Auth over Resend SMTP | Done | `smtp.resend.com:587`. Port 465 is blocked outbound on the host. A recovery email was delivered with the branded subject. |
+| P2.5 App sender idempotency | Done | Resend idempotency keys are namespaced per host; `email_log` dedupes per key. |
+| P2.6 Deliverability | Blocked (O1) | Needs a verified domain. |
+| P3.1–P3.4 | Done | `web/` seeded from the prototype. Env schema (Zod) is validated at boot. Signed-out `GET /admin` → 307 `/admin/login`. |
+| P3.5 Real clock | Done | Unit tests cover Manila midnight and month rollover. |
+| P3.6 Centavos | Done | Money is `*_centavos` in the database; pricing test: 15:00–18:00 = ₱800. The UI displays pesos converted from centavos. |
+| P3.7 Container | Done | Standalone Dockerfile, non-root user; Coolify builds it and the health check is healthy. |
+| P3.8 Coolify web | Done | Valid TLS on sslip.io; a push to `main` auto-deploys (GitHub App webhook). |
+| P3.9 CI | Partial | `.github/workflows/web-ci.yml` is written but not pushed: the gh token lacks the `workflow` scope. Run `gh auth refresh -s workflow`, then commit it. |
+| P3.10 Local development | Done | `web/README.md`; local stack on ports 564xx with Mailpit. |
+| P4.1–P4.7 | Done | 5 migrations. pgTAP 23/23 pass; `supabase db lint --level error` is clean. |
+| P4.8 Types | Not done | Generated types are not wired in yet; RPC payloads are typed at each call site. |
+| P4.9 Seed | Done | Staging: 75 active, 4 pending, Maria 50000 centavos (before the test payments). |
+| P4.10 Apply to staging | Done | `supabase_migrations.schema_migrations` lists all 5 versions. |
+| P5.1 Sign-in | Done | Username, email and phone (pending → `/application`) all work. A resident at `/admin/login` is refused. The 6th wrong password is throttled. |
+| P5.2 Application | Done | Apply → confirmation email → `/auth/confirm` → `/application` timeline. ID files are under `id-documents/<uid>/`; anonymous fetch → 400. |
+| P5.3 Auth templates | Done | Branded HTML and subjects are served from `/email-templates/*`. The fallback (web down) was not tested. |
+| P5.4 Forgot password | Done | Code works once; a reused code → `otp_expired`; sign-in with the new password works. |
+| P5.5 Settings | Done | Avatar stored; password change works and the old password → 400. |
+| P5.6 Officers and deactivation | Done | `create-admin.ts --invite` for the officer. Set inactive bans the account and sign-in is refused; reactivation clears the ban. |
+| P5.7 Remove prototype code | Done | No `useStore`, `ProtoSwitcher`, `buildDb` or mock checkout in `web/`. |
+| P6.1–P6.9 | Done | Every admin and resident page renders from Postgres on staging. Verified: approve application (status active, dues from Nov), homeowner edit (logged), record payment (`ADM-2026-0175`), resident balance → ₱0. |
+| P7.1 Step-up code | Done | Resend email; HMAC-hashed code; 10 min; 5 attempts; 60 s cooldown; one checkout. A free booking asks for no code. |
+| P7.2 Checkout | Done | The attempt is persisted before PayMongo is called; the amount comes from the DB; redirect to `checkout.paymongo.com`. |
+| P7.3 Webhook | Done | GCash and Maya test payments settled **by webhook** with the browser closed. Replay → duplicate; bad signature, stale timestamp, wrong mode and tampered body → 401. |
+| P7.4 Reconciliation | Done | Coolify scheduled task (every 10 min) succeeds; a call without the secret → 401. |
+| P7.5 Result page | Done | Shows the DB state (re-fetches on load). Unpaid shows "Waiting for PayMongo". |
+| P7.6–P7.8 | Done | Officer record and edit (`PM-` locked; pgTAP), receipt emails (E6), reminders (E7) through Resend. |
+| P7.9 PayMongo webhook | Done | `hook_DckF3v9n1EXDiYeYo14ZmMZv` (test) → `https://4b29…f.dyn.addr.tools/api/webhooks/paymongo`; deliveries 2xx. |
+| P8.1–P8.7 | Done | Clubhouse 15:00–18:00 = ₱800, paid and auto-approved (`RSV-1152`). Free wheelchair confirmed instantly. Last unit and overdue holds covered by pgTAP. `expire-holds` job succeeds. |
+| P9.1–P9.4 | Done | Announcement published. Incident with a photo (`IR-2026-0033`, photo private). Officer reply sends E9. Per-user read cursor. |
+| P10.1–P10.3, P10.5 | Done | All six report views render from staging data; print CSS unchanged from the prototype. |
+| P10.4 ⌘K palette | Done (D22) | Searches the officer's loaded snapshot; residents only ever load their own rows. |
+| P11.1–P11.6 | Blocked (Owner) | Needs the legacy MySQL dump and uploads. |
+| P12.1–P12.2 | Blocked (O1, live keys) | Production needs a domain, a verified Resend domain and PayMongo live keys. |
+| P12.3 Security review | Partial | `pnpm audit --prod`: no known vulnerabilities. No server secret in `.next/static`. gitleaks is not installed. |
+| P12.4 Responsiveness | Partial | No horizontal scroll at 360 px on any resident page. A Lighthouse pass is still to do. |
+| P12.5–P12.9 | Not started | Load test, restore drill, runbook walkthrough, cutover and hypercare follow the production stack. |
+
 **How to use this file**
 
 - Work top to bottom. A phase is done only when **every task's Verify passes** and the **phase exit check** passes on **staging**.
@@ -132,7 +200,7 @@ Companion to [`architecture.md`](./architecture.md). The look and features come 
   - **Verify:**
     - Resend → API Keys lists the 4 keys with the domain restriction
     - `git grep -nE 're_[A-Za-z0-9]{8,}'` returns nothing
-- [ ] **P2.4 Supabase Auth over Resend SMTP (staging)** (Dev) — follow [resend-setup.md §4](./resend-setup.md#4-supabase-auth-over-smtp): `smtp.resend.com:465`, user `resend`, password = auth key, `SMTP_ADMIN_EMAIL=no-reply@mail.<domain>`, `SMTP_SENDER_NAME=Manuela 4B HOA`, `GOTRUE_SMTP_MAX_FREQUENCY=60s`. Then redeploy the Auth component.
+- [ ] **P2.4 Supabase Auth over Resend SMTP (staging)** (Dev) — follow [resend-setup.md §4](./resend-setup.md#4-supabase-auth-over-smtp): `smtp.resend.com:587` (outbound 465 is blocked on the host), user `resend`, password = auth key, `SMTP_ADMIN_EMAIL=no-reply@mail.<domain>`, `SMTP_SENDER_NAME=Manuela 4B HOA`, `GOTRUE_SMTP_MAX_FREQUENCY=60s`. Then redeploy the Auth component.
   - **Verify:**
     - calling `POST /auth/v1/recover` for a test inbox delivers an email from `no-reply@mail.<domain>`
     - Resend → Logs shows **Delivered**
