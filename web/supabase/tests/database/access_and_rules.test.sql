@@ -2,7 +2,7 @@
 -- Runs against the seeded local stack: `supabase test db`.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(17);
+select plan(23);
 
 create temp table ids as
 select
@@ -55,6 +55,21 @@ select throws_ok(
   $$insert into public.payments (homeowner_id, period, amount_centavos, method, source, status, paid_at, receipt_no) select maria_hid, '2026-11-01', 100, 'gcash', 'admin', 'paid', now(), 'ADM-2025-0001' from ids$$,
   '23505', null, 'receipt numbers are unique');
 select is(public.next_ref('IR', 2031), 'IR-2031-0001', 'a new year restarts the IR sequence at 0001');
+
+/* ---------- officer functions (P4.6, P6.3, P6.5, P7.6, A20) ---------- */
+insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at, confirmation_token, recovery_token, email_change_token_new, email_change)
+values ('00000000-0000-0000-0000-000000000000', '00000000-0000-4000-a000-0000000000ad', 'authenticated', 'authenticated', 'officer@test.local', '', now(), '{}', '{}', now(), now(), '', '', '', '');
+update public.profiles set role = 'admin', display_name = 'Test Officer' where id = '00000000-0000-4000-a000-0000000000ad';
+select pg_temp.act_as('00000000-0000-4000-a000-0000000000ad');
+select lives_ok(
+  $$select public.admin_save_homeowner(1, '{"first_name":"Joy","last_name":"Robles","street":"Duhat","house":"2","contact":"0917 000 0000","email":"joy@example.com","monthly_due_centavos":30000,"status":"active"}')$$,
+  'an officer can edit a homeowner');
+select is((select text from public.activity_log where homeowner_id = 1 order by id desc limit 1), 'Updated contact, email, monthly due ₱250 → ₱300', 'the edit is logged with the changed fields');
+select lives_ok($$select public.edit_payment((select id from public.payments where receipt_no like 'ADM-%' order by id limit 1), '2025-01-01', '2025-01-05', 12345, 'maya', 'REF-1234', 'corrected')$$, 'an officer can edit an ADM receipt');
+select throws_ok($$select public.edit_payment((select id from public.payments where receipt_no like 'PM-%' order by id limit 1), '2025-01-01', '2025-01-05', 100, 'gcash', 'x', null)$$, 'P0001', 'locked_paymongo', 'PayMongo receipts cannot be edited');
+select lives_ok($$select public.archive_homeowner(1, true)$$, 'an officer can archive a household');
+reset role;
+select lives_ok($$select public.record_equipment_refund((select id from public.equipment_bookings where finance = 'paid' and total_centavos > 0 order by id limit 1), 100)$$, 'a partial provider refund is recorded');
 
 select * from finish();
 rollback;
