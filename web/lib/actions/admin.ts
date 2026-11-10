@@ -3,8 +3,7 @@
 import { randomInt } from 'node:crypto';
 import { refresh } from 'next/cache';
 import { approvedMail, refundMail, reminderMail, replyMail, sendMail } from '@/lib/email/send';
-import { refundedTotal } from '@/lib/payments/paymongo';
-import { reconcileAttempt } from '@/lib/payments/settle';
+import { reconcileAttempt, syncRefunds } from '@/lib/payments/settle';
 import { sessionFor } from '@/lib/session';
 import { adminClient } from '@/lib/supabase/admin';
 import { nullable } from '@/lib/supabase/args';
@@ -254,11 +253,10 @@ export async function refreshEquipmentPayment(id: number): Promise<ActionResult<
   }
   const paid = (attempts ?? []).find((x) => x.status === 'paid' && x.provider_payment_id);
   if (paid && ['paid', 'refund_due', 'partially_refunded'].includes(b.finance)) {
-    const total = await refundedTotal(paid.provider_payment_id!).catch(() => 0);
-    if (total > Number(b.refunded_centavos)) {
-      await db.rpc('record_equipment_refund', { p_id: id, p_refunded_centavos: total });
+    const r = await syncRefunds(paid.id).catch((e) => (console.error('[refresh] refunds', e), null));
+    if (r?.outcome === 'refund_recorded') {
       refresh();
-      return ok({ message: `${b.ref}: PayMongo confirms ${pesoText(total)} refunded — recorded`, tone: 'ok' });
+      return ok({ message: `${b.ref}: PayMongo confirms ${pesoText(r.refunded!)} refunded — recorded`, tone: 'ok' });
     }
     if (b.finance === 'refund_due') return ok({ message: `${b.ref}: no refund in PayMongo yet. Issue it in the dashboard, then refresh again.`, tone: 'warn' });
   }

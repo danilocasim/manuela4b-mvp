@@ -348,26 +348,28 @@ Each task here is one migration file plus pgTAP tests.
 
 Each slice turns a prototype page into a server-loaded page, keeps the UI, and moves its mutations into Server Actions or RPCs.
 
-- [ ] **P6.1 Admin dashboard (A02)** — attention items, KPIs (month-to-date vs the same days last month), the collections chart and exact table, the street board, follow-ups, upcoming bookings and recent payments.
+- [x] **P6.1 Admin dashboard (A02)** — attention items, KPIs (month-to-date vs the same days last month), the collections chart and exact table, the street board, follow-ups, upcoming bookings and recent payments. → Done: `supabase/checks/report_checks.sql` (moved out of `tests/`, which only runs pgTAP) equals the staging dashboard: 76 / 4 pending / 4 inactive, ₱10,450 vs ₱11,500, ₱10,050 unpaid over 40 accounts, 47% (35 of 75), ₱189,750 year to date.
   - **Verify:** each KPI equals its SQL check query (kept in `supabase/tests/report_checks.sql`) on seeded staging data.
-- [ ] **P6.2 Directory (A03, A10)** — search, street chips with counts, unpaid only, sort, 30 per page, filtered CSV, and archive/restore (visibility only, with undo).
+- [x] **P6.2 Directory (A03, A10)** — search, street chips with counts, unpaid only, sort, 30 per page, filtered CSV, and archive/restore (visibility only, with undo). → Done on staging: the first 30 rows match the SQL ordering, and the chip count (61), the CSV (61 rows) and the SQL agree. This check found that restoring an archived record moved `dues_start` and erased arrears; migration 0600 fixed it, with a pgTAP regression test. Jose Robles keeps ₱3,250 through archive and restore.
   - **Verify:** "Unpaid only" + "Highest balance" returns the same first 30 as the SQL ordering, the CSV row count equals the filtered total, and archiving does not change the balance.
-- [ ] **P6.3 Create/edit homeowner (A04, A05)** — duplicate name+address and email checks, and reactivation moving `dues_start` to the current month.
+- [x] **P6.3 Create/edit homeowner (A04, A05)** — duplicate name+address and email checks, and reactivation moving `dues_start` to the current month. → Done: adding a second "Jose Robles, 10 Santol" shows "A homeowner with this name already exists at this address."; edits log the changed fields (pgTAP).
   - **Verify:** a duplicate shows the field error, and an `activity_log` row is written with the changed fields.
-- [ ] **P6.4 Applications (A06)** — oldest-first queue, gated ID preview with access logging, and Verify & accept, which calls `approve_application` and sends the "Application verified" email.
+- [x] **P6.4 Applications (A06)** — oldest-first queue, gated ID preview with access logging, and Verify & accept, which calls `approve_application` and sends the "Application verified" email. → Done on staging: `id_viewed`, then `approved`; status `active` from 2026-11-01; the email shows in Resend.
   - **Verify:** after approving, the status is `active`, `dues_start` is the first of the month, Resend Logs shows the email, and the ID view wrote an activity row.
-- [ ] **P6.5 Homeowner profile (A07–A10)** — stats, ledger tiles, payments and receipts list, household dialog, set active/inactive, temporary password and archive.
+- [x] **P6.5 Homeowner profile (A07–A10)** — stats, ledger tiles, payments and receipts list, household dialog, set active/inactive, temporary password and archive. → Done: Jose Robles shows ₱3,250 and a 4-month streak, equal to the SQL; status, archive, household and rate actions each wrote an activity row.
   - **Verify:** the balance and streak match `standing()` over the DB rows, and each action writes an `activity_log` row.
-- [ ] **P6.6 Activity history (A11)** — newest first, 25 per page, with recorded-payment duplicates suppressed.
+- [x] **P6.6 Activity history (A11)** — newest first, 25 per page, with recorded-payment duplicates suppressed. → Done: Maria's recorded October payment appears once ("Paid ₱250 for Oct 2026").
   - **Verify:** recording a payment produces exactly one timeline entry.
-- [ ] **P6.7 Dues & rates (A17)** — per-household rates with a review dialog across pages; `set_monthly_dues` batches the changes and logs a diff per household.
+- [x] **P6.7 Dues & rates (A17)** — per-household rates with a review dialog across pages; `set_monthly_dues` batches the changes and logs a diff per household. → Done on staging: two changes on page 1 and one on page 2 → "Save 3 changes" → 3 `rate` rows. A negative value shows "Enter ₱0 or more" and disables Save. The test rates were then put back.
   - **Verify:** saving 3 changes from 2 pages writes 3 log rows, and a negative value can't be saved.
-- [ ] **P6.8 Resident home and dues (C06, C10, C12)** — the balance hero with month tiles, the month-by-month table and receipts with personal archive (visibility only).
+- [x] **P6.8 Resident home and dues (C06, C10, C12)** — the balance hero with month tiles, the month-by-month table and receipts with personal archive (visibility only). → Done: Maria shows ₱0 on both sides; archiving `ADM-2026-0175` hides it from her list while Outstanding stays ₱0, and restoring brings it back.
   - **Verify:** the admin profile and the resident page show the same balance for the same household, and archiving a receipt hides it but leaves the balance unchanged.
-- [ ] **P6.9 Resident profile (C07, C09)** — editing details, household and emergency contact, and community updates.
+- [x] **P6.9 Resident profile (C07, C09)** — editing details, household and emergency contact, and community updates. → Done: pgTAP refuses another household's id for `save_household` and the officer functions; profile and household edits write activity rows.
   - **Verify:** a resident can't change another homeowner's data (a forged id is rejected by RLS), and the changes are logged.
 
 **Exit check:** admin and resident numbers reconcile with the SQL checks, and every household page loads from Postgres.
+
+> **Phase 6 status:** done. Officer and resident numbers reconcile with SQL on staging, and every household page loads from Postgres.
 
 ---
 

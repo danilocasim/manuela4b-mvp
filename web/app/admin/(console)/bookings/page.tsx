@@ -444,7 +444,7 @@ function EquipmentBookings() {
                     </td>
                     <td className="t-actions">
                       <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
-                        {(b.state === 'pending_payment' || b.state === 'payment_review') && (
+                        {(b.state === 'pending_payment' || b.state === 'payment_review' || b.finance === 'refund_due' || b.finance === 'partially_refunded') && (
                           <button type="button" className="btn btn-secondary btn-sm" disabled={pending} onClick={() => refreshPayment(b)}>
                             <Icon name="refresh" /> Refresh payment
                           </button>

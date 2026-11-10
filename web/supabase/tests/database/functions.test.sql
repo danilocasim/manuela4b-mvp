@@ -2,7 +2,7 @@
 -- The race cases (two sessions) are in scripts/concurrency-check.sh.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(67);
+select plan(70);
 
 create temp table f as
 select
@@ -188,6 +188,21 @@ select is(pg_temp.outcome('select public.book_equipment(''[{"id":3,"qty":1}]'', 
 select is(pg_temp.outcome('select public.book_equipment(''[]'', public.manila_today() + 5, public.manila_today() + 5)'), 'empty_cart', 'book_equipment: empty cart');
 select is(pg_temp.outcome('select public.book_equipment(''[{"id":3,"qty":0}]'', public.manila_today() + 5, public.manila_today() + 5)'), 'invalid_qty', 'book_equipment: zero quantity');
 reset role;
+
+/* ---------- service role: a verified code pays for exactly one checkout (P7.1) ---------- */
+insert into public.payment_challenges (user_id, code_hash, expires_at, attempts, sends, last_sent_at, verified_at)
+select maria_uid, 'test-hash', now() + interval '10 minutes', 0, 1, now(), now() from f;
+insert into public.reservations (ref, homeowner_id, resident_name_snapshot, facility_id, venue, slot, total_centavos, method, status, purpose)
+select 'RSV-STEPUP', maria_hid, 'Maria', 'court', 'court',
+       tstzrange(public.manila_ts(public.manila_today() + 70, 9), public.manila_ts(public.manila_today() + 70, 10)), 20000, 'gcash', 'pending', 'pgtap' from f;
+select is(pg_temp.outcome(format('select public.create_payment_attempt(%L, ''facility'', %s, ''gcash'', ''test'')', (select maria_uid from f),
+          (select id from public.reservations where ref = 'RSV-STEPUP'))),
+          'ok', 'create_payment_attempt: a verified code starts one checkout');
+select is((select (consumed_at is not null)::text || '/' || (attempt_id is not null)::text from public.payment_challenges where user_id = (select maria_uid from f) order by id desc limit 1),
+          'true/true', 'the code is consumed by that attempt');
+select is(pg_temp.outcome(format('select public.create_payment_attempt(%L, ''facility'', %s, ''gcash'', ''test'')', (select maria_uid from f),
+          (select id from public.reservations where ref = 'RSV-STEPUP'))),
+          'step_up_required', 'create_payment_attempt: the same code cannot start a second checkout');
 
 select * from finish();
 rollback;

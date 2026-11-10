@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { env } from '@/lib/env';
 import { verifySignature } from '@/lib/payments/paymongo';
-import { reconcileAttempt } from '@/lib/payments/settle';
+import { reconcileAttempt, syncRefunds } from '@/lib/payments/settle';
 import { adminClient } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +15,10 @@ const Event = z.object({
       data: z
         .object({
           id: z.string().optional(),
-          attributes: z.object({ metadata: z.record(z.string(), z.unknown()).nullish(), payment_intent_id: z.string().nullish() }).passthrough().optional(),
+          attributes: z
+            .object({ metadata: z.record(z.string(), z.unknown()).nullish(), payment_intent_id: z.string().nullish(), payment_id: z.string().nullish() })
+            .passthrough()
+            .optional(),
         })
         .passthrough()
         .nullish(),
@@ -24,6 +27,7 @@ const Event = z.object({
 });
 
 const SETTLE_TYPES = new Set(['checkout_session.payment.paid', 'payment.paid', 'payment.failed', 'payment.refunded', 'payment.refund.updated']);
+const REFUND_TYPES = new Set(['payment.refunded', 'payment.refund.updated']);
 
 /**
  * PayMongo webhook (payments.md §4): raw body ≤ 1 MB, mode-correct HMAC, 300 s window,
@@ -60,12 +64,12 @@ export async function POST(req: Request) {
       const meta = (resource?.attributes?.metadata ?? {}) as Record<string, unknown>;
       let attemptId = Number(meta.attempt_id);
       if (!Number.isSafeInteger(attemptId) || attemptId <= 0) {
-        // payment.* events: find the attempt through the checkout or payment id.
-        const ids = [resource?.id].filter((x): x is string => !!x);
+        // payment.* events: find the attempt through the checkout or payment id (a refund carries payment_id).
+        const ids = [resource?.id, resource?.attributes?.payment_id].filter((x): x is string => !!x);
         const { data: byCheckout } = ids.length ? await db.from('payment_attempts').select('id').or(`checkout_id.in.(${ids.join(',')}),provider_payment_id.in.(${ids.join(',')})`).limit(1).maybeSingle() : { data: null };
         attemptId = byCheckout?.id ?? 0;
       }
-      if (attemptId) result = await reconcileAttempt(attemptId);
+      if (attemptId) result = REFUND_TYPES.has(attributes.type) ? await syncRefunds(attemptId) : await reconcileAttempt(attemptId);
       else result = { unmatched: true };
     }
     await db.from('webhook_events').update({ processed_at: new Date().toISOString(), error: null }).eq('provider_event_id', eventId);

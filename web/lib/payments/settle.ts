@@ -2,7 +2,7 @@ import 'server-only';
 import { env } from '@/lib/env';
 import { receiptMail, sendMail } from '@/lib/email/send';
 import { adminClient } from '@/lib/supabase/admin';
-import { getCheckout, type CheckoutState } from './paymongo';
+import { getCheckout, refundedTotal, type CheckoutState } from './paymongo';
 
 export type SettleOutcome = { outcome: string; receipt?: string; reason?: string };
 
@@ -71,6 +71,24 @@ export async function reconcileAttempt(attemptId: number, opts: { expireAfterMin
   const r = data as { outcome: string; receipt?: string };
   if (r.receipt && ['paid', 'approved', 'conflict', 'confirmed', 'payment_review'].includes(r.outcome)) await sendReceipt(a, r.receipt, c.paid.method!, c.paid.paidAt);
   return r;
+}
+
+/**
+ * Records provider-confirmed refunds of a paid equipment booking. Used by the refund
+ * webhooks and by the officer's "Refresh payment". Idempotent: only a larger total is written.
+ */
+export async function syncRefunds(attemptId: number): Promise<{ outcome: 'not_found' | 'ignored' | 'unchanged' | 'refund_recorded'; ref?: string; refunded?: number }> {
+  const db = adminClient();
+  const { data: a } = await db.from('payment_attempts').select('purpose, target_id, status, provider_payment_id').eq('id', attemptId).maybeSingle();
+  if (!a) return { outcome: 'not_found' };
+  if (a.purpose !== 'equipment' || a.status !== 'paid' || !a.provider_payment_id) return { outcome: 'ignored' };
+  const { data: b } = await db.from('equipment_bookings').select('ref, refunded_centavos').eq('id', a.target_id).single();
+  if (!b) return { outcome: 'not_found' };
+  const total = await refundedTotal(a.provider_payment_id);
+  if (total <= Number(b.refunded_centavos)) return { outcome: 'unchanged', ref: b.ref, refunded: Number(b.refunded_centavos) };
+  const { error } = await db.rpc('record_equipment_refund', { p_id: a.target_id, p_refunded_centavos: total });
+  if (error) throw new Error(`refund ${a.target_id}: ${error.message}`);
+  return { outcome: 'refund_recorded', ref: b.ref, refunded: total };
 }
 
 async function sendReceipt(a: Attempt, receipt: string, method: 'gcash' | 'maya', paidAt: string | null) {

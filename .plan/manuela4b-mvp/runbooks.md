@@ -14,6 +14,7 @@ Commands that need the service role read two variables from your shell, copied f
 2. Run the staging smoke test by hand: sign in as an officer and as a resident, open the dashboard and dues.
 3. **Production:** tag the release (`vYYYY.MM.DD-N`) → Coolify → `web` (production) → **Deploy** → choose the tag.
 4. If the release has migrations: apply them to production **before** deploying (see [Apply migrations](#apply-migrations)). Migrations must be backward compatible with the running version.
+5. A scheduled task that fires during the container swap can fail with "More than one container exists". Both jobs are catch-up jobs, so the next run (10 or 15 minutes later) covers it; check that it succeeded.
 
 **Worked when:** the deployment is green, `/api/health` returns 200, and the smoke tests pass on production.
 
