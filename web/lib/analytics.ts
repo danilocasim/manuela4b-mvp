@@ -4,7 +4,7 @@
  * late when that date is after day 10. Later extra payments never move it.
  */
 import { CUR, DUE_DAY, TODAY, addDays, addMonths, datesBetween, diffDays, lastDay, maxStr, minStr, monthsBetween, pad, weekStart } from './dates';
-import { bills, facility, standing, sum } from './domain';
+import { bills, facility, paidPayments, standing, sum } from './domain';
 import { METHOD_LABEL, fmtDateShort, fmtPeriod } from './format';
 import type { Db, EqBooking, FacilityId, FeedbackType, Homeowner, Street } from './types';
 import { STREETS } from './types';
@@ -35,8 +35,8 @@ function settlements(db: Db, hs: Homeowner[], fromPeriod: string, toPeriod: stri
   const rows: SettlementRow[] = [];
   for (const h of hs) {
     if (!h.duesStart || h.monthlyDue <= 0) continue;
-    const pays = db.payments
-      .filter((p) => p.homeownerId === h.id && p.status === 'paid' && p.paidAt)
+    const pays = paidPayments(db, h.id)
+      .filter((p) => p.paidAt)
       .sort((a, b) => (a.paidAt! + a.time).localeCompare(b.paidAt! + b.time));
     for (const period of monthsBetween(maxStr(h.duesStart, fromPeriod), toPeriod)) {
       let cum = 0;

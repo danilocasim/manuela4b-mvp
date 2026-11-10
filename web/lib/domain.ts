@@ -21,12 +21,31 @@ export interface Bill {
   status: BillStatus;
 }
 
+/**
+ * Paid payments per homeowner, built once per snapshot. Snapshots are replaced, never
+ * mutated, so the `db.payments` array identity is a safe cache key.
+ */
+const paidIndex = new WeakMap<Payment[], Map<number, Payment[]>>();
+
+export function paidPayments(db: Db, homeownerId: number): readonly Payment[] {
+  let idx = paidIndex.get(db.payments);
+  if (!idx) {
+    idx = new Map();
+    for (const p of db.payments) {
+      if (p.status !== 'paid') continue;
+      const list = idx.get(p.homeownerId);
+      if (list) list.push(p);
+      else idx.set(p.homeownerId, [p]);
+    }
+    paidIndex.set(db.payments, idx);
+  }
+  return idx.get(homeownerId) ?? [];
+}
+
 export function bills(db: Db, h: Homeowner): Bill[] {
   if (!h.duesStart || h.status === 'pending') return [];
   const paid: Record<string, number> = {};
-  for (const p of db.payments) {
-    if (p.homeownerId === h.id && p.status === 'paid') paid[p.period] = (paid[p.period] ?? 0) + p.amount;
-  }
+  for (const p of paidPayments(db, h.id)) paid[p.period] = (paid[p.period] ?? 0) + p.amount;
   return monthsBetween(h.duesStart, CUR).map((period) => {
     const due = h.monthlyDue;
     const got = paid[period] ?? 0;
@@ -49,17 +68,22 @@ export interface Standing {
   last: Payment | null;
 }
 
+/** One result per homeowner per snapshot and month: dashboards ask for it several times per render. */
+const standingCache = new WeakMap<Homeowner, { payments: Payment[]; cur: string; value: Standing }>();
+
 export function standing(db: Db, h: Homeowner): Standing {
+  const hit = standingCache.get(h);
+  if (hit && hit.payments === db.payments && hit.cur === CUR) return hit.value;
   const b = bills(db, h);
   const open = b.filter((x) => x.remaining > 0);
   let streak = 0;
   for (let i = b.length - 1; i >= 0 && b[i].remaining > 0; i--) streak++;
   const settled = b.filter((x) => x.status === 'paid' || x.status === 'exempt').length;
-  const last =
-    db.payments
-      .filter((p) => p.homeownerId === h.id && p.status === 'paid' && p.paidAt)
-      .sort((a, c) => (c.paidAt! + c.time).localeCompare(a.paidAt! + a.time))[0] ?? null;
-  return {
+  let last: Payment | null = null;
+  for (const p of paidPayments(db, h.id)) {
+    if (p.paidAt && (!last || (p.paidAt + p.time).localeCompare(last.paidAt! + last.time) > 0)) last = p;
+  }
+  const value: Standing = {
     bills: b,
     open,
     balance: open.reduce((s, x) => s + x.remaining, 0),
@@ -67,6 +91,8 @@ export function standing(db: Db, h: Homeowner): Standing {
     paidPct: b.length ? Math.round((settled / b.length) * 100) : 100,
     last,
   };
+  standingCache.set(h, { payments: db.payments, cur: CUR, value });
+  return value;
 }
 
 export type BoardState = 'clear' | 'due' | 'behind' | 'critical' | 'inactive' | 'exempt';
