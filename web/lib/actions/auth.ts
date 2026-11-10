@@ -150,8 +150,9 @@ export async function register(form: FormData): Promise<ActionResult<{ email: st
       if (up) throw new Error(up.message);
     }
     const { data: prof } = await db.from('profiles').select('homeowner_id').eq('id', uid).single();
+    if (!prof?.homeowner_id) throw new Error('the signup trigger did not create a homeowner');
     const { data: settings } = await db.from('app_settings').select('terms_version').single();
-    const { error: appErr } = await db.from('applications').insert({ homeowner_id: prof!.homeowner_id, user_id: uid, id_front_path: paths.front, id_back_path: paths.back, terms_version: settings?.terms_version ?? 'unversioned', terms_accepted_at: new Date().toISOString() });
+    const { error: appErr } = await db.from('applications').insert({ homeowner_id: prof.homeowner_id, user_id: uid, id_front_path: paths.front, id_back_path: paths.back, terms_version: settings?.terms_version ?? 'unversioned', terms_accepted_at: new Date().toISOString() });
     if (appErr) throw new Error(appErr.message);
   } catch (err) {
     console.error('[register] upload or application failed; rolling back', err);

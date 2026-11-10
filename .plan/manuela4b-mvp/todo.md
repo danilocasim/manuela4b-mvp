@@ -40,37 +40,37 @@ Legend: **Done** = verified on staging (or locally where noted). **Partial** = b
 | P2.2 Sending domain | Blocked (O1) | Mail comes from `onboarding@resend.dev`, which delivers only to the owner and `…@resend.dev` test addresses (D20). |
 | P2.3 API keys | Partial | `supabase-auth-smtp-staging` and `web-app-staging` exist (sending access). A domain restriction and the production keys need the domain. |
 | P2.4 Auth over Resend SMTP | Done | `smtp.resend.com:587`. Port 465 is blocked outbound on the host. A recovery email was delivered with the branded subject. |
-| P2.5 App sender idempotency | Done | Resend idempotency keys are namespaced per host; `email_log` dedupes per key. |
+| P2.5 App sender idempotency | Done | `scripts/mail-smoke.ts` sent twice with one idempotency key → the same Resend email id. App keys are namespaced per host; `email_log` dedupes per key. |
 | P2.6 Deliverability | Blocked (O1) | Needs a verified domain. |
-| P3.1–P3.4 | Done | `web/` seeded from the prototype. Env schema (Zod) is validated at boot. Signed-out `GET /admin` → 307 `/admin/login`. |
+| P3.1–P3.4 | Done | `web/` seeded from the prototype. Side-by-side screenshots at 1440 px of `/admin`, `/admin/homeowners`, a homeowner profile, `/admin/bookings`, `/admin/reports`, `/home` and `/feedback` (prototype vs staging) show the same layout; only the data differs. Env schema (Zod) is validated at boot. Signed-out `GET /admin` → 307 `/admin/login`. |
 | P3.5 Real clock | Done | Unit tests cover Manila midnight and month rollover. |
 | P3.6 Centavos | Done | Money is `*_centavos` in the database; pricing test: 15:00–18:00 = ₱800. The UI displays pesos converted from centavos. |
 | P3.7 Container | Done | Standalone Dockerfile, non-root user; Coolify builds it and the health check is healthy. |
 | P3.8 Coolify web | Done | Valid TLS on sslip.io; a push to `main` auto-deploys (GitHub App webhook). |
-| P3.9 CI | Partial | `.github/workflows/web-ci.yml` is written but not pushed: the gh token lacks the `workflow` scope. Run `gh auth refresh -s workflow`, then commit it. |
+| P3.9 CI | Partial | `.github/workflows/web-ci.yml` (typecheck, tests, build, db lint, pgTAP, generated-types diff) is written but not pushed: the gh token lacks the `workflow` scope. Run `gh auth refresh -s workflow`, then commit it. |
 | P3.10 Local development | Done | `web/README.md`; local stack on ports 564xx with Mailpit. |
-| P4.1–P4.7 | Done | 5 migrations. pgTAP 23/23 pass; `supabase db lint --level error` is clean. |
-| P4.8 Types | Not done | Generated types are not wired in yet; RPC payloads are typed at each call site. |
+| P4.1–P4.7 | Done | 5 migrations. pgTAP 31/31 pass; `supabase db lint --level error` is clean. |
+| P4.8 Types | Done (CI pending) | `lib/database.types.ts` from `pnpm db:types`; the server and service clients are typed with it. The CI step regenerates and diffs it once the workflow is pushed. |
 | P4.9 Seed | Done | Staging: 75 active, 4 pending, Maria 50000 centavos (before the test payments). |
 | P4.10 Apply to staging | Done | `supabase_migrations.schema_migrations` lists all 5 versions. |
 | P5.1 Sign-in | Done | Username, email and phone (pending → `/application`) all work. A resident at `/admin/login` is refused. The 6th wrong password is throttled. |
 | P5.2 Application | Done | Apply → confirmation email → `/auth/confirm` → `/application` timeline. ID files are under `id-documents/<uid>/`; anonymous fetch → 400. |
 | P5.3 Auth templates | Done | Branded HTML and subjects are served from `/email-templates/*`. The fallback (web down) was not tested. |
-| P5.4 Forgot password | Done | Code works once; a reused code → `otp_expired`; sign-in with the new password works. |
+| P5.4 Forgot password | Done | Code works once; a reused code → `otp_expired`; an unknown email gets the same "Check your email" screen; sign-in with the new password works. |
 | P5.5 Settings | Done | Avatar stored; password change works and the old password → 400. |
 | P5.6 Officers and deactivation | Done | `create-admin.ts --invite` for the officer. Set inactive bans the account and sign-in is refused; reactivation clears the ban. |
 | P5.7 Remove prototype code | Done | No `useStore`, `ProtoSwitcher`, `buildDb` or mock checkout in `web/`. |
 | P6.1–P6.9 | Done | Every admin and resident page renders from Postgres on staging. Verified: approve application (status active, dues from Nov), homeowner edit (logged), record payment (`ADM-2026-0175`), resident balance → ₱0. |
 | P7.1 Step-up code | Done | Resend email; HMAC-hashed code; 10 min; 5 attempts; 60 s cooldown; one checkout. A free booking asks for no code. |
-| P7.2 Checkout | Done | The attempt is persisted before PayMongo is called; the amount comes from the DB; redirect to `checkout.paymongo.com`. |
+| P7.2 Checkout | Done | The attempt is persisted before PayMongo is called; the amount comes from the DB (unit test: a forged amount is ignored); a PayMongo error marks the attempt `failed` and frees the code (unit test); redirect to `checkout.paymongo.com`. |
 | P7.3 Webhook | Done | GCash and Maya test payments settled **by webhook** with the browser closed. Replay → duplicate; bad signature, stale timestamp, wrong mode and tampered body → 401. |
 | P7.4 Reconciliation | Done | Coolify scheduled task (every 10 min) succeeds; a call without the secret → 401. |
-| P7.5 Result page | Done | Shows the DB state (re-fetches on load). Unpaid shows "Waiting for PayMongo". |
-| P7.6–P7.8 | Done | Officer record and edit (`PM-` locked; pgTAP), receipt emails (E6), reminders (E7) through Resend. |
+| P7.5 Result page | Done | Shows the DB state (re-fetches on load). An unpaid attempt opened with `?status=success` shows "Waiting for PayMongo" (staging). |
+| P7.6–P7.8 | Done | Officer record and edit (`PM-` locked; a second record of the same month → `already_settled`, pgTAP), receipt emails (E6), reminders (E7) through Resend. Amount, mode and attempt mismatches go to review (unit tests). |
 | P7.9 PayMongo webhook | Done | `hook_DckF3v9n1EXDiYeYo14ZmMZv` (test) → `https://4b29…f.dyn.addr.tools/api/webhooks/paymongo`; deliveries 2xx. |
-| P8.1–P8.7 | Done | Clubhouse 15:00–18:00 = ₱800, paid and auto-approved (`RSV-1152`). Free wheelchair confirmed instantly. Last unit and overdue holds covered by pgTAP. `expire-holds` job succeeds. |
+| P8.1–P8.7 | Done | Clubhouse 15:00–18:00 = ₱800, paid and auto-approved (`RSV-1152`). Free wheelchair confirmed instantly. Two paid overlapping court/tennis requests → one approved, one `conflict` (pgTAP). Last unit and overdue holds covered by pgTAP. `expire-holds` job succeeds. |
 | P9.1–P9.4 | Done | Announcement published. Incident with a photo (`IR-2026-0033`, photo private). Officer reply sends E9. Per-user read cursor. |
-| P10.1–P10.3, P10.5 | Done | All six report views render from staging data; print CSS unchanged from the prototype. |
+| P10.1–P10.3, P10.5 | Done | All six report views render from staging data. Printed to PDF on staging, each view carries its exact-figures tables. |
 | P10.4 ⌘K palette | Done (D22) | Searches the officer's loaded snapshot; residents only ever load their own rows. |
 | P11.1–P11.6 | Blocked (Owner) | Needs the legacy MySQL dump and uploads. |
 | P12.1–P12.2 | Blocked (O1, live keys) | Production needs a domain, a verified Resend domain and PayMongo live keys. |

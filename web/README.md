@@ -57,12 +57,14 @@ Never commit values. In Coolify they live on the app (and shared variables of th
 
 | Command | What it does |
 | --- | --- |
-| `pnpm typecheck`, `pnpm test` | TypeScript and Vitest (webhook signatures, Manila clock, pricing, env schema) |
-| `pnpm db:test` | pgTAP (`supabase/tests`): RLS isolation, occupancy constraint, last-unit equipment, ledger uniqueness |
+| `pnpm typecheck`, `pnpm test` | TypeScript and Vitest (webhook signatures, settlement checks, checkout failure handling, Manila clock, pricing, env schema) |
+| `pnpm db:test` | pgTAP (`supabase/tests`): RLS isolation, occupancy constraint, last-unit equipment, ledger uniqueness, paid-slot conflicts |
+| `pnpm db:types` | Regenerates `lib/database.types.ts` from the local database. Run it after every migration; CI fails if the file is stale. RPC arguments that may be NULL go through `nullable()` (`lib/supabase/args.ts`). |
 | `pnpm db:seed:gen` | Regenerates `supabase/seed.sql` from `../prototype/lib/seed.ts` (local/staging only) |
 | `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… pnpm db:apply [--seed]` | Applies pending migrations to a self-hosted Supabase over HTTPS (Kong → postgres-meta). No SSH or public DB port needed. |
 | `bun scripts/create-admin.ts --email … --name … [--title …] [--invite]` | Creates or promotes an officer; `--invite` emails "Set your password". `--revoke` removes access. |
 | `DEMO_PASSWORD=… bun scripts/demo-accounts.ts` | Staging only: passwords for the seeded demo logins |
+| `RESEND_API_KEY=… bun scripts/mail-smoke.ts` | Sends one test email twice with the same idempotency key; passes when Resend returns the same email id |
 
 ## Deployment (Coolify)
 

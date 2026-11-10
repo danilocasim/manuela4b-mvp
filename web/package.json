@@ -12,6 +12,7 @@
     "test": "vitest run",
     "db:seed:gen": "bun scripts/gen-seed.ts > supabase/seed.sql",
     "db:test": "supabase test db",
+    "db:types": "supabase gen types typescript --local --schema public > lib/database.types.ts",
     "db:apply": "bun scripts/db-apply.ts",
     "email:templates": "bun scripts/gen-email-templates.ts"
   },

@@ -4,8 +4,9 @@ import { refresh } from 'next/cache';
 import { env } from '@/lib/env';
 import { getSession, sessionFor } from '@/lib/session';
 import { adminClient } from '@/lib/supabase/admin';
+import { nullable } from '@/lib/supabase/args';
 import { createClient } from '@/lib/supabase/server';
-import { STREETS, type FacilityId, type FeedbackType, type Ownership, type Urgency } from '@/lib/types';
+import { STREETS, type FacilityId, type FeedbackType, type Ownership, type Street, type Urgency } from '@/lib/types';
 import { dbError, fail, ok, type ActionResult } from './result';
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -22,7 +23,7 @@ export async function updateMyProfile(f: { name: string; email: string; contact:
   if (!/^\d{1,4}[A-Za-z]?$/.test(f.house.trim())) return fail('Enter your house number.', 'invalid', 'house');
   if (f.contact && !/^(09|\+639)\d{9}$/.test(f.contact.replace(/[\s-]/g, ''))) return fail('Enter a PH mobile number, e.g. 0917 123 4567.', 'invalid', 'contact');
   const sb = await createClient();
-  const { error } = await sb.rpc('update_my_profile', { p_first: parts.slice(0, -1).join(' '), p_last: parts.at(-1)!, p_contact: f.contact.trim(), p_street: f.street, p_house: f.house.trim() });
+  const { error } = await sb.rpc('update_my_profile', { p_first: parts.slice(0, -1).join(' '), p_last: parts.at(-1)!, p_contact: f.contact.trim(), p_street: f.street as Street, p_house: f.house.trim() });
   if (error) return dbError(error);
   let emailPending = false;
   const email = f.email.trim().toLowerCase();
@@ -133,10 +134,10 @@ export async function submitFeedback(form: FormData): Promise<ActionResult<{ id:
     p_type: type,
     p_subject: subject,
     p_message: message,
-    p_category: type === 'incident' ? g('category') : null,
-    p_location: type === 'incident' ? g('location') : null,
-    p_incident_date: type === 'incident' ? g('incidentDate') || null : null,
-    p_urgency: type === 'incident' ? (g('urgency') as Urgency) || null : null,
+    p_category: nullable(type === 'incident' ? g('category') : null),
+    p_location: nullable(type === 'incident' ? g('location') : null),
+    p_incident_date: nullable(type === 'incident' ? g('incidentDate') || null : null),
+    p_urgency: nullable(type === 'incident' ? (g('urgency') as Urgency) || null : null),
   });
   if (error) return dbError(error);
   const d = data as { id: number; ref: string | null };

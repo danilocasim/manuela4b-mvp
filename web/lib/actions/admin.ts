@@ -7,6 +7,7 @@ import { refundedTotal } from '@/lib/payments/paymongo';
 import { reconcileAttempt } from '@/lib/payments/settle';
 import { sessionFor } from '@/lib/session';
 import { adminClient } from '@/lib/supabase/admin';
+import { nullable } from '@/lib/supabase/args';
 import { createClient } from '@/lib/supabase/server';
 import { STREETS, type FeedbackStatus, type HomeownerStatus } from '@/lib/types';
 import { dbError, fail, ok, type ActionResult } from './result';
@@ -45,7 +46,7 @@ export async function saveHomeowner(id: number | null, f: { name: string; street
   const due = centavos(f.due);
   if (due === null) return fail('Enter ₱0 or more.', 'invalid', 'due');
   const { data, error } = await a.sb.rpc('admin_save_homeowner', {
-    p_id: id,
+    p_id: nullable(id),
     p: { first_name: parts.slice(0, -1).join(' '), last_name: parts.at(-1), street: f.street, house: f.house.trim(), contact: f.contact.trim(), email: f.email.trim().toLowerCase(), monthly_due_centavos: due, status: f.status },
   });
   if (error) return dbError(error);
@@ -278,7 +279,7 @@ export async function saveEquipment(id: string | null, f: { name: string; catego
     const { data } = await a.sb.from('equipment').select('enabled').eq('id', Number(id)).single();
     enabled = !!data?.enabled && rate !== null && stock > 0;
   }
-  const { data, error } = await a.sb.rpc('set_equipment', { p_id: id ? Number(id) : null, p_name: f.name, p_category: f.category, p_stock: stock, p_rate_centavos: rate, p_notes: f.notes, p_enabled: !!enabled });
+  const { data, error } = await a.sb.rpc('set_equipment', { p_id: nullable(id ? Number(id) : null), p_name: f.name, p_category: f.category, p_stock: stock, p_rate_centavos: nullable(rate), p_notes: f.notes, p_enabled: !!enabled });
   if (error) return dbError(error);
   refresh();
   return ok({ id: String(data) });
@@ -289,7 +290,7 @@ export async function toggleEquipment(id: string): Promise<ActionResult<{ enable
   if (!a) return FORBIDDEN;
   const { data: e } = await a.sb.from('equipment').select('*').eq('id', Number(id)).single();
   if (!e) return fail("That item doesn't exist anymore.", 'not_found');
-  const { error } = await a.sb.rpc('set_equipment', { p_id: e.id, p_name: e.name, p_category: e.category, p_stock: e.stock, p_rate_centavos: e.rate_centavos, p_notes: e.notes, p_enabled: !e.enabled });
+  const { error } = await a.sb.rpc('set_equipment', { p_id: e.id, p_name: e.name, p_category: e.category, p_stock: e.stock, p_rate_centavos: nullable(e.rate_centavos), p_notes: e.notes, p_enabled: !e.enabled });
   if (error) return dbError(error);
   refresh();
   return ok({ enabled: !e.enabled });

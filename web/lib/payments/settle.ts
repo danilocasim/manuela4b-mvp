@@ -23,11 +23,12 @@ const peso = (c: number) => `₱${(c / 100).toLocaleString('en-PH', { minimumFra
 const monthLabel = (yyyymm: number) => new Date(Date.UTC(Math.floor(yyyymm / 100), (yyyymm % 100) - 1, 1)).toLocaleDateString('en-PH', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** Compare provider facts with the attempt; mismatches go to officer review, never to the ledger. */
-function mismatch(a: Attempt, c: CheckoutState): string | null {
-  const p = c.paid!;
+export function providerMismatch(a: Pick<Attempt, 'id' | 'amount_centavos'>, c: CheckoutState, mode: 'test' | 'live'): string | null {
+  const p = c.paid;
+  if (!p) return 'unpaid';
   if (p.amount !== a.amount_centavos) return `amount ${p.amount} != ${a.amount_centavos}`;
   if (p.currency !== 'PHP') return `currency ${p.currency}`;
-  if (p.livemode !== (env().PAYMONGO_MODE === 'live') || c.livemode !== p.livemode) return 'mode';
+  if (p.livemode !== (mode === 'live') || c.livemode !== p.livemode) return 'mode';
   if (c.metadata?.attempt_id && String(c.metadata.attempt_id) !== String(a.id)) return 'attempt';
   if (!p.method) return 'method';
   return null;
@@ -56,7 +57,7 @@ export async function reconcileAttempt(attemptId: number, opts: { expireAfterMin
     }
     return { outcome: 'pending' };
   }
-  const bad = mismatch(a, c);
+  const bad = providerMismatch(a, c, env().PAYMONGO_MODE);
   if (bad) {
     await db.rpc('mark_attempt', { p_attempt: a.id, p_status: 'review', p_reason: `mismatch: ${bad}` });
     console.error(`[payments] attempt ${a.id} sent to review: ${bad}`);

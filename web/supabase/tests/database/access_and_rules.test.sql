@@ -2,7 +2,7 @@
 -- Runs against the seeded local stack: `supabase test db`.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(23);
+select plan(31);
 
 create temp table ids as
 select
@@ -68,8 +68,35 @@ select is((select text from public.activity_log where homeowner_id = 1 order by 
 select lives_ok($$select public.edit_payment((select id from public.payments where receipt_no like 'ADM-%' order by id limit 1), '2025-01-01', '2025-01-05', 12345, 'maya', 'REF-1234', 'corrected')$$, 'an officer can edit an ADM receipt');
 select throws_ok($$select public.edit_payment((select id from public.payments where receipt_no like 'PM-%' order by id limit 1), '2025-01-01', '2025-01-05', 100, 'gcash', 'x', null)$$, 'P0001', 'locked_paymongo', 'PayMongo receipts cannot be edited');
 select lives_ok($$select public.archive_homeowner(1, true)$$, 'an officer can archive a household');
+select lives_ok($$select public.record_admin_payment((select maria_hid from ids), '2026-10-01', public.manila_today(), 'gcash', '9012 345 678901', null)$$, 'an officer records Maria''s open October');
+select throws_ok($$select public.record_admin_payment((select maria_hid from ids), '2026-10-01', public.manila_today(), 'maya', '1111 222 333444', null)$$, 'P0001', 'already_settled', 'a second officer recording the same month gets "already settled" (P7.6)');
 reset role;
 select lives_ok($$select public.record_equipment_refund((select id from public.equipment_bookings where finance = 'paid' and total_centavos > 0 order by id limit 1), 100)$$, 'a partial provider refund is recorded');
+
+/* ---------- settlement (P4.6, P7.3, P8.2): overlapping paid requests, idempotency, already paid ---------- */
+create temp table s as
+select
+  (select id from public.profiles where username = 'mcsantos') as uid_a,
+  (select p.id from public.profiles p join public.homeowners h on h.id = p.homeowner_id where h.status = 'active' and h.archived_at is null and p.username <> 'mcsantos' order by h.id limit 1) as uid_b;
+insert into public.reservations (ref, homeowner_id, resident_name_snapshot, facility_id, venue, slot, total_centavos, method, status, purpose)
+select 'RSV-T001', (select homeowner_id from public.profiles where id = uid_a), 'A', 'court', 'court',
+       tstzrange(public.manila_ts(public.manila_today() + 50, 10), public.manila_ts(public.manila_today() + 50, 12)), 40000, 'gcash', 'pending', 'pgtap'
+from s;
+insert into public.reservations (ref, homeowner_id, resident_name_snapshot, facility_id, venue, slot, total_centavos, method, status, purpose)
+select 'RSV-T002', (select homeowner_id from public.profiles where id = uid_b), 'B', 'tennis', 'court',
+       tstzrange(public.manila_ts(public.manila_today() + 50, 11), public.manila_ts(public.manila_today() + 50, 13)), 40000, 'maya', 'pending', 'pgtap'
+from s;
+insert into public.payment_attempts (purpose, target_id, homeowner_id, amount_centavos, method, mode, checkout_id, created_by)
+select 'facility', r.id, r.homeowner_id, r.total_centavos, r.method, 'test', 'cs_pgtap_' || r.ref, p.id
+from public.reservations r join public.profiles p on p.homeowner_id = r.homeowner_id where r.ref in ('RSV-T001', 'RSV-T002');
+select is(public.settle_payment_attempt((select id from public.payment_attempts where checkout_id = 'cs_pgtap_RSV-T001'), '{"payment_id":"pay_a","method":"gcash"}')->>'outcome', 'approved', 'the first paid request takes the slot');
+select is(public.settle_payment_attempt((select id from public.payment_attempts where checkout_id = 'cs_pgtap_RSV-T002'), '{"payment_id":"pay_b","method":"maya"}')->>'outcome', 'conflict', 'an overlapping paid request on the shared court venue becomes a conflict');
+select is((select review || '/' || paid_centavos::text || '/' || holds_slot::text from public.reservations where ref = 'RSV-T002'), 'conflict/40000/false', 'the conflict keeps the money on record without holding the slot');
+select is(public.settle_payment_attempt((select id from public.payment_attempts where checkout_id = 'cs_pgtap_RSV-T001'), '{"payment_id":"pay_a"}')->>'outcome', 'already_settled', 'settling the same attempt twice changes nothing');
+insert into public.payment_attempts (purpose, target_id, homeowner_id, amount_centavos, method, mode, checkout_id, created_by)
+select 'dues', 202610, (select homeowner_id from public.profiles where id = uid_a), 25000, 'gcash', 'test', 'cs_pgtap_dues', uid_a from s;
+select is(public.settle_payment_attempt((select id from public.payment_attempts where checkout_id = 'cs_pgtap_dues'), '{"payment_id":"pay_c","method":"gcash"}')->>'reason', 'already_paid', 'a dues payment for a month the officer already settled goes to review, not the ledger');
+select is((select count(*)::int from public.payments where attempt_id = (select id from public.payment_attempts where checkout_id = 'cs_pgtap_dues')), 0, 'no receipt is created for the duplicate dues payment');
 
 select * from finish();
 rollback;
