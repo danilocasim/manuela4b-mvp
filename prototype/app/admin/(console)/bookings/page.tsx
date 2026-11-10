@@ -1,0 +1,694 @@
+'use client';
+
+import { useSearchParams } from 'next/navigation';
+import { useMemo, useState } from 'react';
+import { ConfirmDialog, Dialog } from '@/components/dialog';
+import { Icon } from '@/components/icons';
+import { ReceiptDialog } from '@/components/receipt';
+import { useToast } from '@/components/toast';
+import { Empty, Field, Notice, PageHead, Pager, Segmented, StatusPill, Tabs, paginate } from '@/components/ui';
+import { TODAY, addDays } from '@/lib/dates';
+import { FACILITIES, OPEN_HOUR, CLOSE_HOUR, addressOf, available, conflictsOf, eqItemsLabel, facility, homeowner, isOverdue, nextId, peakCommitted, resPay } from '@/lib/domain';
+import { fmtDate, fmtDateShort, fmtDow, fmtHourShort, fmtTimeRange, peso, plural } from '@/lib/format';
+import { useStore } from '@/lib/store';
+import { STREETS, type EqBooking, type EqState, type Equipment, type Reservation } from '@/lib/types';
+
+type Tab = 'spaces' | 'equipment' | 'inventory';
+
+/** A18–A20 — facility requests, equipment bookings and the equipment catalog. */
+export default function Bookings() {
+  const params = useSearchParams();
+  const { db } = useStore();
+  const [tab, setTab] = useState<Tab>((params.get('tab') as Tab) || 'spaces');
+  return (
+    <div className="page">
+      <PageHead eyebrow="Bookings" title="Facilities & equipment" lede="Approve venue requests, hand over equipment and keep the catalog accurate." />
+      <Tabs
+        label="Booking areas"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: 'spaces', label: 'Court & Clubhouse', count: db.reservations.filter((r) => r.status === 'pending' && !r.archived && r.date >= TODAY).length },
+          { value: 'equipment', label: 'Equipment bookings', count: db.eqBookings.filter((b) => ['pending_payment', 'confirmed', 'checked_out', 'cancel_requested', 'payment_review'].includes(b.state)).length },
+          { value: 'inventory', label: 'Inventory', count: db.equipment.length },
+        ]}
+      />
+      {tab === 'spaces' && <Spaces />}
+      {tab === 'equipment' && <EquipmentBookings />}
+      {tab === 'inventory' && <Inventory />}
+    </div>
+  );
+}
+
+/* ---------------- Spaces (A18) ---------------- */
+
+function Occupancy() {
+  const { db } = useStore();
+  const days = Array.from({ length: 7 }, (_, i) => addDays(TODAY, i));
+  const hours = Array.from({ length: CLOSE_HOUR - OPEN_HOUR }, (_, i) => OPEN_HOUR + i);
+  const venues = [
+    { id: 'court' as const, label: 'Court' },
+    { id: 'clubhouse' as const, label: 'Clubhouse' },
+  ];
+  return (
+    <section className="card">
+      <div className="card-head">
+        <div>
+          <h2 className="card-title">Next 7 days</h2>
+          <p className="card-sub">Booked hours per venue (6 AM – 10 PM). Tennis uses the Court.</p>
+        </div>
+        <ul className="legend">
+          <li>
+            <span className="sw" /> Booked (paid or approved)
+          </li>
+          <li>
+            <span className="sw" style={{ ['--sw' as string]: 'var(--surface-3)' }} /> Open
+          </li>
+        </ul>
+      </div>
+      <div className="card-body occ">
+        <div className="occ-row">
+          <span />
+          <div className="occ-scale" aria-hidden="true">
+            {hours.map((h) => (
+              <span key={h}>{h % 3 === 0 ? fmtHourShort(h) : ''}</span>
+            ))}
+          </div>
+        </div>
+        {days.map((d) =>
+          venues.map((v) => {
+            const busy = new Set<number>();
+            for (const r of db.reservations) {
+              if (r.date !== d || facility(r.facility).venue !== v.id || r.status === 'rejected' || !(r.paid > 0 || r.status === 'approved')) continue;
+              for (let h = r.start; h < r.end; h++) busy.add(h);
+            }
+            return (
+              <div className="occ-row" key={d + v.id}>
+                <span className="small">
+                  {v.id === 'court' ? (
+                    <strong>
+                      {fmtDow(d)} {fmtDateShort(d).split(' ')[1]}
+                    </strong>
+                  ) : null}{' '}
+                  <span className="muted">{v.label}</span>
+                </span>
+                <div className="occ-cells" role="img" aria-label={`${v.label} on ${fmtDate(d)}: ${busy.size} of ${hours.length} hours booked`}>
+                  {hours.map((h) => (
+                    <span key={h} className={busy.has(h) ? 'is-on' : ''} />
+                  ))}
+                </div>
+              </div>
+            );
+          }),
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Spaces() {
+  const { db, update } = useStore();
+  const toast = useToast();
+  const [view, setView] = useState<'active' | 'archive'>('active');
+  const [q, setQ] = useState('');
+  const [street, setStreet] = useState('all');
+  const [fac, setFac] = useState('all');
+  const [page, setPage] = useState(1);
+  const [act, setAct] = useState<{ kind: 'approve' | 'reject' | 'archive'; r: Reservation } | { kind: 'receipt'; id: number } | null>(null);
+
+  const rows = useMemo(
+    () =>
+      db.reservations
+        .filter((r) => (view === 'archive' ? r.archived : !r.archived))
+        .filter((r) => fac === 'all' || r.facility === fac)
+        .filter((r) => street === 'all' || homeowner(db, r.homeownerId)?.street === street)
+        .filter((r) => !q || `${r.residentName} ${r.ref}`.toLowerCase().includes(q.toLowerCase()))
+        .sort((a, b) => Number(b.status === 'pending' && b.date >= TODAY) - Number(a.status === 'pending' && a.date >= TODAY) || b.date.localeCompare(a.date) || a.start - b.start),
+    [db, view, fac, street, q],
+  );
+  const pg = paginate(rows, page, 20);
+  const conflicts = act && act.kind === 'approve' ? conflictsOf(db, act.r) : [];
+
+  return (
+    <div className="stack-lg">
+      <Occupancy />
+      <section className="card">
+        <div className="toolbar">
+          <div className="input-wrap">
+            <Icon name="search" />
+            <input className="input" type="search" placeholder="Resident or reference" aria-label="Search reservations" value={q} onChange={(e) => (setQ(e.target.value), setPage(1))} />
+          </div>
+          <select className="select" aria-label="Facility" value={fac} onChange={(e) => (setFac(e.target.value), setPage(1))}>
+            <option value="all">All facilities</option>
+            {FACILITIES.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+          <select className="select" aria-label="Street" value={street} onChange={(e) => (setStreet(e.target.value), setPage(1))}>
+            <option value="all">All streets</option>
+            {STREETS.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+          <span className="grow" />
+          <Segmented
+            name="res-view"
+            label="View"
+            value={view}
+            onChange={(v) => (setView(v), setPage(1))}
+            options={[
+              { value: 'active', label: 'Active' },
+              { value: 'archive', label: 'Archive' },
+            ]}
+          />
+        </div>
+        {pg.total === 0 ? (
+          <Empty icon="calendar" title="No reservations match" />
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Resident</th>
+                  <th>Facility</th>
+                  <th>When</th>
+                  <th className="t-num">Amount</th>
+                  <th>Status</th>
+                  <th className="t-actions">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {pg.items.map((r) => {
+                  const h = homeowner(db, r.homeownerId);
+                  const past = r.date < TODAY;
+                  return (
+                    <tr key={r.id}>
+                      <td>
+                        <strong style={{ fontWeight: 560 }}>{r.residentName}</strong>
+                        <small>
+                          {h ? addressOf(h) : '—'} · {r.ref}
+                        </small>
+                      </td>
+                      <td className="nowrap">
+                        {facility(r.facility).name}
+                        <small>{r.purpose}</small>
+                      </td>
+                      <td className="nowrap">
+                        {fmtDate(r.date)}
+                        <small>{fmtTimeRange(r.start, r.end)}</small>
+                      </td>
+                      <td className="t-num">
+                        {peso(r.total)}
+                        <small>
+                          <StatusPill kind="resPay" value={resPay(r)} />
+                        </small>
+                      </td>
+                      <td>
+                        <div className="stack-sm" style={{ gap: 4, alignItems: 'flex-start' }}>
+                          <StatusPill kind="res" value={r.status} />
+                          {r.review === 'conflict' && r.status === 'pending' && <span className="tag tag--bad">Paid · slot conflict</span>}
+                          {r.status === 'pending' && past && <span className="tag">Expired</span>}
+                        </div>
+                      </td>
+                      <td className="t-actions">
+                        <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
+                          {r.status === 'pending' && !past && !r.archived && (
+                            <>
+                              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setAct({ kind: 'approve', r })}>
+                                Approve
+                              </button>
+                              <button type="button" className="btn btn-danger-ghost btn-sm" onClick={() => setAct({ kind: 'reject', r })}>
+                                Reject
+                              </button>
+                            </>
+                          )}
+                          {r.paid > 0 && (
+                            <button type="button" className="icon-btn icon-btn-sm" title="Receipt" aria-label={`Receipt for ${r.ref}`} onClick={() => setAct({ kind: 'receipt', id: r.id })}>
+                              <Icon name="printer" />
+                            </button>
+                          )}
+                          <button type="button" className="icon-btn icon-btn-sm" title={r.archived ? 'Restore' : 'Archive'} aria-label={`${r.archived ? 'Restore' : 'Archive'} ${r.ref}`} onClick={() => setAct({ kind: 'archive', r })}>
+                            <Icon name={r.archived ? 'restore' : 'archive'} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="card-foot">
+          <Pager {...pg} onPage={setPage} noun="reservations" />
+        </div>
+      </section>
+
+      {act?.kind === 'receipt' && <ReceiptDialog source={{ kind: 'facility', id: act.id }} onClose={() => setAct(null)} />}
+      {act?.kind === 'approve' &&
+        (conflicts.length ? (
+          <Dialog title="Can't approve — slot is taken" size="sm" onClose={() => setAct(null)} footer={<button type="button" className="btn btn-primary" onClick={() => setAct(null)}>OK</button>}>
+            <div className="stack">
+              <p>
+                {facility(act.r.facility).name} on {fmtDate(act.r.date)}, {fmtTimeRange(act.r.start, act.r.end)} overlaps:
+              </p>
+              <ul>
+                {conflicts.map((c) => (
+                  <li key={c.id}>
+                    {c.residentName} · {facility(c.facility).name} · {fmtTimeRange(c.start, c.end)} ({c.status === 'approved' ? 'approved' : 'paid'})
+                  </li>
+                ))}
+              </ul>
+              {act.r.paid > 0 && <Notice tone="warn">This request is already paid ({peso(act.r.paid)}). Contact the resident about another slot; refunds happen outside the portal.</Notice>}
+            </div>
+          </Dialog>
+        ) : (
+          <ConfirmDialog
+            title="Approve reservation?"
+            confirmLabel="Approve"
+            onClose={() => setAct(null)}
+            body={
+              <p>
+                {act.r.residentName} · {facility(act.r.facility).name} · {fmtDate(act.r.date)}, {fmtTimeRange(act.r.start, act.r.end)}. {act.r.paid ? `Paid ${peso(act.r.paid)}.` : 'Not paid yet — approving holds the slot.'}
+              </p>
+            }
+            onConfirm={() => {
+              update((d) => {
+                const x = d.reservations.find((y) => y.id === act.r.id)!;
+                x.status = 'approved';
+                x.review = null;
+              });
+              toast('Reservation approved');
+            }}
+          />
+        ))}
+      {act?.kind === 'reject' && (
+        <ConfirmDialog
+          title="Reject reservation?"
+          tone="danger"
+          confirmLabel="Reject"
+          onClose={() => setAct(null)}
+          body={
+            <>
+              <p>The resident sees this request as not approved.</p>
+              {act.r.paid > 0 && <Notice tone="warn">{peso(act.r.paid)} was paid. There is no refund workflow in the portal — arrange the refund with the treasurer.</Notice>}
+            </>
+          }
+          onConfirm={() => {
+            update((d) => {
+              d.reservations.find((y) => y.id === act.r.id)!.status = 'rejected';
+            });
+            toast('Reservation rejected');
+          }}
+        />
+      )}
+      {act?.kind === 'archive' && (
+        <ConfirmDialog
+          title={act.r.archived ? 'Restore reservation?' : 'Archive reservation?'}
+          confirmLabel={act.r.archived ? 'Restore' : 'Archive'}
+          onClose={() => setAct(null)}
+          body={<p>{act.r.archived ? 'It returns to the active list.' : `Hidden from the active list. The resident name (${act.r.residentName}) is kept with the record.`}</p>}
+          onConfirm={() => {
+            update((d) => {
+              const x = d.reservations.find((y) => y.id === act.r.id)!;
+              x.archived = !x.archived;
+            });
+            toast(act.r.archived ? 'Restored' : 'Archived');
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/* ---------------- Equipment bookings (A20) ---------------- */
+
+const STATE_OPTIONS: [EqState | 'all', string][] = [
+  ['all', 'All states'],
+  ['pending_payment', 'Awaiting payment'],
+  ['confirmed', 'Confirmed'],
+  ['checked_out', 'Picked up'],
+  ['returned', 'Returned'],
+  ['cancel_requested', 'Cancellation requested'],
+  ['cancelled', 'Cancelled'],
+  ['payment_review', 'Payment review'],
+];
+
+function EquipmentBookings() {
+  const { db, update } = useStore();
+  const toast = useToast();
+  const [state, setState] = useState<EqState | 'all'>('all');
+  const [street, setStreet] = useState('all');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [detail, setDetail] = useState<number | null>(null);
+  const [cancel, setCancel] = useState<EqBooking | null>(null);
+
+  const rows = db.eqBookings
+    .filter((b) => (state === 'all' || b.state === state) && (street === 'all' || homeowner(db, b.homeownerId)?.street === street))
+    .filter((b) => !q || `${b.ref} ${homeowner(db, b.homeownerId)?.name}`.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => Number(isOverdue(b)) - Number(isOverdue(a)) || b.start.localeCompare(a.start));
+  const pg = paginate(rows, page, 20);
+
+  const patch = (id: number, fn: (b: EqBooking) => void) => update((d) => fn(d.eqBookings.find((x) => x.id === id)!));
+  const refresh = (b: EqBooking) => {
+    if (b.state === 'payment_review') {
+      const ok = b.items.every((it) => available(db, it.eqId, b.start, b.end, b.id) >= it.qty);
+      if (ok) {
+        patch(b.id, (x) => (x.state = 'confirmed'));
+        toast(`${b.ref}: payment verified and stock still free — confirmed`);
+      } else {
+        patch(b.id, (x) => {
+          x.state = 'cancelled';
+          x.finance = 'refund_due';
+        });
+        toast(`${b.ref}: stock no longer available — marked refund due`, { tone: 'warn' });
+      }
+    } else toast(`${b.ref}: PayMongo still shows the checkout as open`, { tone: 'warn' });
+  };
+  const sel = db.eqBookings.find((b) => b.id === detail);
+
+  return (
+    <section className="card">
+      <div className="toolbar">
+        <div className="input-wrap">
+          <Icon name="search" />
+          <input className="input" type="search" placeholder="Resident or EQ reference" aria-label="Search equipment bookings" value={q} onChange={(e) => (setQ(e.target.value), setPage(1))} />
+        </div>
+        <select className="select" aria-label="State" value={state} onChange={(e) => (setState(e.target.value as EqState | 'all'), setPage(1))}>
+          {STATE_OPTIONS.map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+        <select className="select" aria-label="Street" value={street} onChange={(e) => (setStreet(e.target.value), setPage(1))}>
+          <option value="all">All streets</option>
+          {STREETS.map((s) => (
+            <option key={s}>{s}</option>
+          ))}
+        </select>
+      </div>
+      {pg.total === 0 ? (
+        <Empty icon="package" title="No equipment bookings match" />
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Booking</th>
+                <th>Items</th>
+                <th>Dates</th>
+                <th className="t-num">Total</th>
+                <th>State</th>
+                <th className="t-actions">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {pg.items.map((b) => {
+                const h = homeowner(db, b.homeownerId)!;
+                const canPickup = b.state === 'confirmed' && b.start <= TODAY && TODAY <= b.end;
+                const beforePickup = ['pending_payment', 'confirmed', 'cancel_requested', 'payment_review'].includes(b.state);
+                return (
+                  <tr key={b.id}>
+                    <td>
+                      <button type="button" className="link-btn num" onClick={() => setDetail(b.id)}>
+                        {b.ref}
+                      </button>
+                      {b.mode === 'test' && <span className="tag tag--info" style={{ marginLeft: 6 }}>Test</span>}
+                      <small>
+                        {h.name} · {addressOf(h)}
+                      </small>
+                    </td>
+                    <td style={{ maxWidth: 240 }}>{eqItemsLabel(b)}</td>
+                    <td className="nowrap">
+                      {fmtDateShort(b.start)} – {fmtDateShort(b.end)}
+                      <small>{plural(b.days, 'day')}</small>
+                    </td>
+                    <td className="t-num">
+                      {b.total ? peso(b.total) : 'Free'}
+                      {b.refunded > 0 && <small>−{peso(b.refunded)} refunded</small>}
+                    </td>
+                    <td>
+                      <div className="stack-sm" style={{ gap: 4, alignItems: 'flex-start' }}>
+                        <StatusPill kind="eqState" value={b.state} />
+                        <StatusPill kind="eqFinance" value={b.finance} />
+                        {isOverdue(b) && <span className="tag tag--bad">Overdue since {fmtDateShort(b.end)}</span>}
+                      </div>
+                    </td>
+                    <td className="t-actions">
+                      <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
+                        {(b.state === 'pending_payment' || b.state === 'payment_review') && (
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => refresh(b)}>
+                            <Icon name="refresh" /> Refresh payment
+                          </button>
+                        )}
+                        {b.state === 'confirmed' && (
+                          <button type="button" className="btn btn-secondary btn-sm" disabled={!canPickup} title={canPickup ? undefined : `Pick-up opens ${fmtDate(b.start)}`} onClick={() => (patch(b.id, (x) => ((x.state = 'checked_out'), (x.pickedUpAt = TODAY))), toast(`${b.ref}: all items picked up`))}>
+                            <Icon name="handoff" /> Record pick-up
+                          </button>
+                        )}
+                        {b.state === 'checked_out' && (
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => (patch(b.id, (x) => ((x.state = 'returned'), (x.returnedAt = TODAY))), toast(`${b.ref}: all items returned`))}>
+                            <Icon name="box" /> Record return
+                          </button>
+                        )}
+                        {beforePickup && (
+                          <button type="button" className="icon-btn icon-btn-sm" title="Cancel booking" aria-label={`Cancel ${b.ref}`} onClick={() => setCancel(b)}>
+                            <Icon name="x" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="card-foot">
+        <Pager {...pg} onPage={setPage} noun="bookings" />
+      </div>
+
+      {sel && (
+        <Dialog drawer title={sel.ref} description={`${homeowner(db, sel.homeownerId)!.name} · ${plural(sel.days, 'day')}, pick-up and return included`} onClose={() => setDetail(null)}>
+          <div className="stack">
+            <div className="row row-wrap">
+              <StatusPill kind="eqState" value={sel.state} />
+              <StatusPill kind="eqFinance" value={sel.finance} />
+              {sel.mode === 'test' && <span className="tag tag--info">Test payment — excluded from cash totals</span>}
+            </div>
+            <div className="table-wrap" style={{ border: '1px solid var(--line)', borderRadius: 10 }}>
+              <table className="table table--compact">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th className="t-num">Qty × rate × days</th>
+                    <th className="t-num">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sel.items.map((it) => (
+                    <tr key={it.eqId}>
+                      <td>{it.name}</td>
+                      <td className="t-num">
+                        {it.qty} × {peso(it.rate)} × {sel.days}
+                      </td>
+                      <td className="t-num">{peso(it.qty * it.rate * sel.days)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <dl className="dl">
+              <dt>Total</dt>
+              <dd className="strong">{sel.total ? peso(sel.total) : 'Free'}</dd>
+              {sel.refunded > 0 && (
+                <>
+                  <dt>Refunded</dt>
+                  <dd>{peso(sel.refunded)}</dd>
+                </>
+              )}
+              <dt>Dates</dt>
+              <dd>
+                {fmtDate(sel.start)} – {fmtDate(sel.end)}
+              </dd>
+              <dt>Picked up</dt>
+              <dd>{fmtDate(sel.pickedUpAt)}</dd>
+              <dt>Returned</dt>
+              <dd>{fmtDate(sel.returnedAt)}</dd>
+              <dt>Checkout</dt>
+              <dd className="num small">{sel.checkoutRef || '—'}</dd>
+            </dl>
+            {isOverdue(sel) && <Notice tone="bad">Overdue — units stay reserved until the return is recorded.</Notice>}
+            {sel.finance === 'refund_due' && <Notice tone="warn">Refund due. Issue it through PayMongo, then refresh payment to record the provider-confirmed refund.</Notice>}
+          </div>
+        </Dialog>
+      )}
+      {cancel && (
+        <ConfirmDialog
+          title={`Cancel ${cancel.ref}?`}
+          tone="danger"
+          confirmLabel="Cancel booking"
+          onClose={() => setCancel(null)}
+          body={<p>{['paid'].includes(cancel.finance) ? `It was paid (${peso(cancel.total)}), so it will be marked refund due. Refunds are issued manually.` : 'Units are released for other residents.'}</p>}
+          onConfirm={() => {
+            patch(cancel.id, (x) => {
+              x.state = 'cancelled';
+              if (x.finance === 'paid') x.finance = 'refund_due';
+            });
+            toast(`${cancel.ref} cancelled`);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+/* ---------------- Inventory (A19) ---------------- */
+
+function Inventory() {
+  const { db, update } = useStore();
+  const toast = useToast();
+  const [edit, setEdit] = useState<Equipment | 'new' | null>(null);
+  const toggle = (e: Equipment) => {
+    if (!e.enabled && (e.stock <= 0 || e.rate === null)) {
+      toast(e.rate === null ? 'Set a daily rate (₱0 for free) before enabling.' : 'Add usable stock before enabling.', { tone: 'warn' });
+      return;
+    }
+    update((d) => {
+      const x = d.equipment.find((y) => y.id === e.id)!;
+      x.enabled = !x.enabled;
+    });
+    toast(`${e.name} ${e.enabled ? 'paused' : 'enabled'}`);
+  };
+  return (
+    <section className="card">
+      <div className="card-head">
+        <div>
+          <h2 className="card-title">Equipment catalog</h2>
+          <p className="card-sub">Residents see enabled items with a configured rate. Blank rate = not bookable; ₱0 = free.</p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={() => setEdit('new')}>
+          <Icon name="plus" /> Add item
+        </button>
+      </div>
+      <div className="table-wrap">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th className="t-num">Usable stock</th>
+              <th className="t-num">Daily rate</th>
+              <th className="t-num hide-sm">Committed (peak)</th>
+              <th>Status</th>
+              <th className="t-actions">
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {db.equipment.map((e) => (
+              <tr key={e.id}>
+                <td>
+                  <strong style={{ fontWeight: 560 }}>{e.name}</strong>
+                  <small>
+                    {e.category}
+                    {e.notes ? ` · ${e.notes}` : ''}
+                  </small>
+                </td>
+                <td className="t-num">{e.stock}</td>
+                <td className="t-num">{e.rate === null ? <span className="tag tag--warn">Not set</span> : e.rate === 0 ? 'Free' : peso(e.rate)}</td>
+                <td className="t-num hide-sm">{peakCommitted(db, e.id)}</td>
+                <td>{e.enabled ? <span className="pill pill--ok">Enabled</span> : <span className="pill pill--neutral">Paused</span>}</td>
+                <td className="t-actions">
+                  <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => toggle(e)}>
+                      <Icon name={e.enabled ? 'pause' : 'play'} /> {e.enabled ? 'Pause' : 'Enable'}
+                    </button>
+                    <button type="button" className="icon-btn icon-btn-sm" title="Edit" aria-label={`Edit ${e.name}`} onClick={() => setEdit(e)}>
+                      <Icon name="pencil" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {edit && <EquipmentDialog item={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
+    </section>
+  );
+}
+
+function EquipmentDialog({ item, onClose }: { item: Equipment | null; onClose: () => void }) {
+  const { db, update } = useStore();
+  const toast = useToast();
+  const [f, setF] = useState({ name: item?.name ?? '', category: item?.category ?? '', stock: String(item?.stock ?? ''), rate: item?.rate === null || item === null ? '' : String(item.rate), notes: item?.notes ?? '' });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const peak = item ? peakCommitted(db, item.id) : 0;
+  const save = () => {
+    const err: Record<string, string> = {};
+    const stock = Number(f.stock);
+    const rate = f.rate.trim() === '' ? null : Number(f.rate);
+    if (!f.name.trim()) err.name = 'Name the item.';
+    if (!Number.isInteger(stock) || stock < 0) err.stock = 'Whole number, 0 or more.';
+    else if (stock < peak) err.stock = `Already promised ${peak} at the busiest point — stock can't go below that.`;
+    if (rate !== null && (!Number.isFinite(rate) || rate < 0)) err.rate = 'Enter ₱0 or more, or leave blank.';
+    setErrors(err);
+    if (Object.keys(err).length) return;
+    update((d) => {
+      if (item) {
+        const x = d.equipment.find((y) => y.id === item.id)!;
+        Object.assign(x, { name: f.name.trim(), category: f.category.trim(), stock, rate, notes: f.notes.trim() });
+        if (rate === null || stock === 0) x.enabled = false;
+      } else d.equipment.push({ id: `eq${nextId(d.equipment.map((e) => ({ id: Number(e.id.slice(2)) })))}`, name: f.name.trim(), category: f.category.trim() || 'General', stock, rate, enabled: false, notes: f.notes.trim() });
+    });
+    toast(item ? 'Item updated' : 'Item added — enable it when ready');
+    onClose();
+  };
+  return (
+    <Dialog
+      title={item ? `Edit ${item.name}` : 'Add equipment'}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-primary" onClick={save}>
+            Save
+          </button>
+        </>
+      }
+    >
+      <div className="form-grid">
+        <Field label="Name" error={errors.name} className="span-2">
+          {(p) => <input {...p} className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}
+        </Field>
+        <Field label="Category">{(p) => <input {...p} className="input" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} />}</Field>
+        <Field label="Usable stock" error={errors.stock} hint={item ? `Peak already committed: ${peak}` : undefined}>
+          {(p) => <input {...p} className="input num" inputMode="numeric" value={f.stock} onChange={(e) => setF({ ...f, stock: e.target.value })} />}
+        </Field>
+        <Field label="Daily rate" error={errors.rate} hint="Blank = not bookable yet · ₱0 = free" className="span-2">
+          {(p) => (
+            <div className="input-wrap">
+              <span className="input-prefix">₱</span>
+              <input {...p} className="input num" inputMode="decimal" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} />
+            </div>
+          )}
+        </Field>
+        <Field label="Notes" optional className="span-2">
+          {(p) => <input {...p} className="input" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />}
+        </Field>
+      </div>
+    </Dialog>
+  );
+}

@@ -1,0 +1,32 @@
+{
+  "name": "manuela4b-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Manuela 4B HOA portal: Next.js on self-hosted Supabase, PayMongo and Resend.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:seed:gen": "node --experimental-strip-types scripts/gen-seed.ts > supabase/seed.sql",
+    "db:test": "supabase test db"
+  },
+  "dependencies": {
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.119.0",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "resend": "^6.37.0",
+    "server-only": "^0.0.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "5.9.3",
+    "vitest": "^5.1.0"
+  }
+}
