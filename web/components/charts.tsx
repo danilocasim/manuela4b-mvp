@@ -222,14 +222,12 @@ export function LineChart({ points, label, height = 240, format = pesoShort, lab
         ? null
         : placeLabels(
             points.map((p) => p.label),
-            points.map((_, i) => (x(i) / 100) * box.width),
+            points.map((_, i) => (points.length === 1 ? 0.5 : i / (points.length - 1)) * box.width),
             box.width,
             12,
             box.font,
             { minEvery: labelEvery, slack: 0 },
           ),
-    // x depends only on n, which `points` covers.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [box, points, labelEvery],
   );
   const shift = { start: '0', end: '-100%', center: '-50%' } as const;
