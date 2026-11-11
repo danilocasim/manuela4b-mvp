@@ -1,47 +1,63 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { pesoShort } from '@/lib/format';
 
-/** Width of an element, kept current with ResizeObserver. Null until mounted (server render). */
-function useWidth<T extends HTMLElement>() {
+/** Width and font of an element, kept current with ResizeObserver. Width is null until mounted (server render). */
+function useBox<T extends HTMLElement>() {
   const ref = useRef<T>(null);
-  const [width, setWidth] = useState<number | null>(null);
+  const [box, setBox] = useState<{ width: number; font: string } | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    setWidth(el.getBoundingClientRect().width);
-    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
+    const font = getComputedStyle(el).fontFamily;
+    setBox({ width: el.getBoundingClientRect().width, font });
+    const ro = new ResizeObserver(([e]) => setBox({ width: e.contentRect.width, font }));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  return [ref, width] as const;
+  return [ref, box] as const;
 }
 
-// Axis labels are 11.5px with tabular figures: about 6.6px per character, plus breathing room between labels.
-const LABEL_CHAR_PX = 6.6;
 const LABEL_GAP_PX = 10;
-const labelPx = (label: string) => label.length * LABEL_CHAR_PX;
+let measureCtx: CanvasRenderingContext2D | null = null;
+
+/** Rendered width of an axis label in the page font (+1px for tabular figures). */
+function textPx(text: string, sizePx: number, font: string): number {
+  measureCtx ??= document.createElement('canvas').getContext('2d');
+  if (!measureCtx) return text.length * sizePx * 0.6;
+  measureCtx.font = `${sizePx}px ${font}`;
+  return measureCtx.measureText(text).width + 1;
+}
+
+type Place = 'start' | 'end' | 'center';
 
 /**
- * Show every `step`-th label, counted back from the newest point so the latest period is always named.
- * The step is the smallest that keeps neighbouring labels from touching at the measured width;
- * `minEvery` keeps the caller's spacing on wide screens, and `snap` rounds it up to a calendar unit (7 = weekly ticks for days).
- * Null while the width is unknown.
+ * Which x-axis labels to draw and how to anchor them, so none touch or hang outside the plot.
+ * Candidates are every `step`-th point counted back from the newest, so the latest period is always named;
+ * the step is the smallest that fits the widest label (at least `minEvery`, rounded up to `snap`, e.g. 7 = weekly
+ * ticks for days). Placed right to left: a label that would overflow an edge is anchored to it, and one that
+ * would then touch the label to its right is dropped. `slack` is how far an anchored label may sit from its
+ * point (half a bar column; 0 for a line chart).
  */
-function labelStep(labels: string[], pitch: number | null, minEvery: number, snap = 1): number | null {
-  if (pitch === null || pitch <= 0) return null;
-  const widest = Math.max(0, ...labels.map(labelPx));
-  const step = Math.max(minEvery, Math.ceil((widest + LABEL_GAP_PX) / pitch));
-  return step > 1 && snap > 1 ? Math.ceil(step / snap) * snap : step;
-}
-
-/** Keep a label inside the plot: anchor it to the left or right edge when centring would overflow. */
-function edgeAlign(label: string, fromLeft: number, fromRight: number): 'start' | 'end' | 'center' {
-  const half = labelPx(label) / 2;
-  if (fromRight < half) return 'end';
-  if (fromLeft < half) return 'start';
-  return 'center';
+function placeLabels(labels: string[], centers: number[], plotWidth: number, sizePx: number, font: string, opts: { minEvery: number; snap?: number; slack: number }) {
+  const widths = labels.map((l) => textPx(l, sizePx, font));
+  const n = labels.length;
+  const pitch = n > 1 ? plotWidth / (n - (opts.slack ? 0 : 1)) : plotWidth;
+  let step = Math.max(opts.minEvery, Math.ceil((Math.max(0, ...widths) + LABEL_GAP_PX) / Math.max(pitch, 1)));
+  if (step > 1 && (opts.snap ?? 1) > 1) step = Math.ceil(step / opts.snap!) * opts.snap!;
+  const out = new Map<number, Place>();
+  let limit = Infinity;
+  for (let i = n - 1; i >= 0; i -= step) {
+    const w = widths[i];
+    const c = centers[i];
+    const place: Place = c + w / 2 > plotWidth ? 'end' : c - w / 2 < 0 ? 'start' : 'center';
+    const left = place === 'end' ? c + opts.slack - w : place === 'start' ? c - opts.slack : c - w / 2;
+    if (left + w + LABEL_GAP_PX > limit) continue;
+    out.set(i, place);
+    limit = left;
+  }
+  return out;
 }
 
 /** Round an axis maximum up to 1/2/2.5/5 × 10ⁿ. */
@@ -106,13 +122,21 @@ export function Bars({
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => max * t);
   const tf = tipFormat ?? format;
   const n = data.length;
-  const [plotRef, width] = useWidth<HTMLDivElement>();
-  const pitch = width === null ? null : width / Math.max(1, n);
-  const step = labelStep(
-    data.map((d) => d.label),
-    pitch,
-    labelEvery,
-    labelSnap,
+  const [plotRef, box] = useBox<HTMLDivElement>();
+  const pitch = box === null ? null : box.width / Math.max(1, n);
+  const placed = useMemo(
+    () =>
+      box === null || pitch === null
+        ? null
+        : placeLabels(
+            data.map((d) => d.label),
+            data.map((_, i) => (i + 0.5) * pitch),
+            box.width,
+            11.5,
+            box.font,
+            { minEvery: labelEvery, snap: labelSnap, slack: pitch / 2 },
+          ),
+    [box, pitch, data, labelEvery, labelSnap],
   );
   // Many narrow columns (weeks, days on a phone): thin gaps and full-width bars read as one series instead of hairlines.
   const dense = pitch !== null && pitch < 16;
@@ -133,8 +157,7 @@ export function Bars({
           <ol className="bars-cols">
             {data.map((d, i) => {
               const desc = series.length > 1 ? series.map((s, k) => `${s.name} ${tf(d.values[k])}`).join(', ') : tf(d.values[0]);
-              const shown = step !== null && (n - 1 - i) % step === 0;
-              const align = shown && pitch !== null ? edgeAlign(d.label, (i + 0.5) * pitch, (n - i - 0.5) * pitch) : 'center';
+              const align = placed?.get(i);
               const side = n > 1 && i / (n - 1) < 0.2 ? ' tip-left' : n > 1 && i / (n - 1) > 0.8 ? ' tip-right' : '';
               return (
                 <li
@@ -148,7 +171,7 @@ export function Bars({
                       <span key={k} className="bars-seg" style={{ height: `${(v / max) * 100}%`, background: series[k]?.color, animationDelay: `${Math.min(i, 30) * 18}ms` }} />
                     ))}
                   </div>
-                  <span className={`bars-x${shown ? '' : ' is-hidden'}${align === 'center' ? '' : ` is-${align}`}`} aria-hidden="true">
+                  <span className={`bars-x${align ? '' : ' is-hidden'}${align && align !== 'center' ? ` is-${align}` : ''}`} aria-hidden="true">
                     {d.label}
                   </span>
                   <span className="bars-tip" aria-hidden="true">
@@ -192,11 +215,22 @@ export function LineChart({ points, label, height = 240, format = pesoShort, lab
   const band = points.map((p, i) => ({ p, i })).filter(({ p }) => p.low !== undefined && p.high !== undefined);
   const bandPath = band.length ? band.map(({ p, i }) => `${x(i)},${y(p.high!)}`).concat([...band].reverse().map(({ p, i }) => `${x(i)},${y(p.low!)}`)).join(' ') : '';
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => max * t);
-  const [axisRef, width] = useWidth<HTMLDivElement>();
-  const step = labelStep(
-    points.map((p) => p.label),
-    width === null ? null : width / Math.max(1, n - 1),
-    labelEvery,
+  const [axisRef, box] = useBox<HTMLDivElement>();
+  const placed = useMemo(
+    () =>
+      box === null
+        ? null
+        : placeLabels(
+            points.map((p) => p.label),
+            points.map((_, i) => (x(i) / 100) * box.width),
+            box.width,
+            12,
+            box.font,
+            { minEvery: labelEvery, slack: 0 },
+          ),
+    // x depends only on n, which `points` covers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [box, points, labelEvery],
   );
   const shift = { start: '0', end: '-100%', center: '-50%' } as const;
   return (
@@ -227,15 +261,14 @@ export function LineChart({ points, label, height = 240, format = pesoShort, lab
           )}
         </div>
         <div ref={axisRef} style={{ gridColumn: 2, position: 'relative', height: 18, marginTop: 6 }} aria-hidden="true">
-          {step !== null &&
-            width !== null &&
-            points.map((p, i) =>
-              (n - 1 - i) % step === 0 ? (
-                <span key={p.label} className="tiny muted num" style={{ position: 'absolute', left: `${x(i)}%`, transform: `translateX(${shift[edgeAlign(p.label, (x(i) / 100) * width, (1 - x(i) / 100) * width)]})`, whiteSpace: 'nowrap' }}>
-                  {p.label}
-                </span>
-              ) : null,
-            )}
+          {points.map((p, i) => {
+            const place = placed?.get(i);
+            return place ? (
+              <span key={p.label} className="tiny muted num" style={{ position: 'absolute', left: `${x(i)}%`, transform: `translateX(${shift[place]})`, whiteSpace: 'nowrap' }}>
+                {p.label}
+              </span>
+            ) : null;
+          })}
         </div>
       </div>
       <Legend
