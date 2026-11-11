@@ -2206,7 +2206,7 @@ a.tile:focus-visible {
 .bars-cols {
   position: relative;
   display: flex;
-  gap: 4px;
+  gap: var(--gap, 4px);
   list-style: none;
   margin: 0;
   padding: 0;
@@ -2261,6 +2261,29 @@ a.tile:focus-visible {
 }
 .bars-x.is-hidden {
   visibility: hidden;
+}
+/* The first and last named periods stay inside the plot instead of hanging past the card edge. */
+.bars-x.is-start {
+  align-self: flex-start;
+}
+.bars-x.is-end {
+  align-self: flex-end;
+}
+.bars--dense .bars-stack {
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+}
+.bars--dense .bars-stack--group {
+  gap: 1px;
+}
+/* Phones have no hover: tapping a bar focuses it, so show its value then. */
+@media (hover: none) {
+  .bars-col:focus .bars-tip {
+    opacity: 1;
+  }
+  .bars-col:focus .bars-stack {
+    filter: brightness(1.12);
+  }
 }
 .bars-tip {
   position: absolute;

@@ -1,5 +1,46 @@
-import type { ReactNode } from 'react';
+'use client';
+
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { pesoShort } from '@/lib/format';
+
+/** Width of an element, kept current with ResizeObserver. Null until mounted (server render). */
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [width, setWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setWidth(el.getBoundingClientRect().width);
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+
+// Axis labels are 11.5px with tabular figures: about 6.6px per character, plus breathing room between labels.
+const LABEL_CHAR_PX = 6.6;
+const LABEL_GAP_PX = 14;
+const labelPx = (label: string) => label.length * LABEL_CHAR_PX;
+
+/**
+ * Show every `step`-th label, counted back from the newest point so the latest period is always named.
+ * The step is the smallest that keeps neighbouring labels from touching at the measured width;
+ * `minEvery` keeps the caller's spacing on wide screens. Null while the width is unknown.
+ */
+function labelStep(labels: string[], pitch: number | null, minEvery: number): number | null {
+  if (pitch === null || pitch <= 0) return null;
+  const widest = Math.max(0, ...labels.map(labelPx));
+  return Math.max(minEvery, Math.ceil((widest + LABEL_GAP_PX) / pitch));
+}
+
+/** Keep a label inside the plot: anchor it to the left or right edge when centring would overflow. */
+function edgeAlign(label: string, fromLeft: number, fromRight: number): 'start' | 'end' | 'center' {
+  const half = labelPx(label) / 2;
+  if (fromRight < half) return 'end';
+  if (fromLeft < half) return 'start';
+  return 'center';
+}
 
 /** Round an axis maximum up to 1/2/2.5/5 × 10ⁿ. */
 function niceMax(v: number): number {
@@ -59,15 +100,25 @@ export function Bars({
   const max = niceMax(Math.max(0, ...totals));
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => max * t);
   const tf = tipFormat ?? format;
+  const n = data.length;
+  const [plotRef, width] = useWidth<HTMLDivElement>();
+  const pitch = width === null ? null : width / Math.max(1, n);
+  const step = labelStep(
+    data.map((d) => d.label),
+    pitch,
+    labelEvery,
+  );
+  // Many narrow columns (weeks, days on a phone): thin gaps and full-width bars read as one series instead of hairlines.
+  const dense = pitch !== null && pitch < 16;
   return (
     <figure className="chart" aria-label={label}>
-      <div className="bars" style={{ ['--h' as string]: `${height}px` }}>
+      <div className={dense ? 'bars bars--dense' : 'bars'} style={{ ['--h' as string]: `${height}px`, ['--gap' as string]: dense ? `${pitch! < 7 ? 1 : 2}px` : undefined }}>
         <div className="bars-y" aria-hidden="true">
           {ticks.map((t) => (
             <span key={t}>{format(t)}</span>
           ))}
         </div>
-        <div className="bars-plot">
+        <div className="bars-plot" ref={plotRef}>
           <div className="bars-grid" aria-hidden="true">
             {ticks.map((t) => (
               <i key={t} />
@@ -76,19 +127,22 @@ export function Bars({
           <ol className="bars-cols">
             {data.map((d, i) => {
               const desc = series.length > 1 ? series.map((s, k) => `${s.name} ${tf(d.values[k])}`).join(', ') : tf(d.values[0]);
+              const shown = step !== null && (n - 1 - i) % step === 0;
+              const align = shown && pitch !== null ? edgeAlign(d.label, (i + 0.5) * pitch, (n - i - 0.5) * pitch) : 'center';
+              const side = n > 1 && i / (n - 1) < 0.2 ? ' tip-left' : n > 1 && i / (n - 1) > 0.8 ? ' tip-right' : '';
               return (
                 <li
                   key={d.label + i}
-                  className={`bars-col${d.partial ? ' is-partial' : ''}${d.future ? ' is-future' : ''}${i < 2 ? ' tip-left' : i >= data.length - 2 ? ' tip-right' : ''}`}
+                  className={`bars-col${d.partial ? ' is-partial' : ''}${d.future ? ' is-future' : ''}${side}`}
                   tabIndex={0}
                   aria-label={`${d.label}: ${desc}${d.partial ? ' (partial period)' : ''}${d.future ? ' (not yet)' : ''}`}
                 >
                   <div className={stacked ? 'bars-stack' : 'bars-stack bars-stack--group'} aria-hidden="true">
                     {d.values.map((v, k) => (
-                      <span key={k} className="bars-seg" style={{ height: `${(v / max) * 100}%`, background: series[k]?.color, animationDelay: `${i * 18}ms` }} />
+                      <span key={k} className="bars-seg" style={{ height: `${(v / max) * 100}%`, background: series[k]?.color, animationDelay: `${Math.min(i, 30) * 18}ms` }} />
                     ))}
                   </div>
-                  <span className={`bars-x${i % labelEvery !== 0 && i !== data.length - 1 ? ' is-hidden' : ''}`} aria-hidden="true">
+                  <span className={`bars-x${shown ? '' : ' is-hidden'}${align === 'center' ? '' : ` is-${align}`}`} aria-hidden="true">
                     {d.label}
                   </span>
                   <span className="bars-tip" aria-hidden="true">
@@ -132,6 +186,13 @@ export function LineChart({ points, label, height = 240, format = pesoShort, lab
   const band = points.map((p, i) => ({ p, i })).filter(({ p }) => p.low !== undefined && p.high !== undefined);
   const bandPath = band.length ? band.map(({ p, i }) => `${x(i)},${y(p.high!)}`).concat([...band].reverse().map(({ p, i }) => `${x(i)},${y(p.low!)}`)).join(' ') : '';
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => max * t);
+  const [axisRef, width] = useWidth<HTMLDivElement>();
+  const step = labelStep(
+    points.map((p) => p.label),
+    width === null ? null : width / Math.max(1, n - 1),
+    labelEvery,
+  );
+  const shift = { start: '0', end: '-100%', center: '-50%' } as const;
   return (
     <figure className="chart" aria-label={label}>
       <div className="line" style={{ ['--h' as string]: `${height}px` }}>
@@ -159,14 +220,16 @@ export function LineChart({ points, label, height = 240, format = pesoShort, lab
             ) : null,
           )}
         </div>
-        <div style={{ gridColumn: 2, position: 'relative', height: 18, marginTop: 6 }} aria-hidden="true">
-          {points.map((p, i) =>
-            i % labelEvery === 0 || i === n - 1 ? (
-              <span key={p.label} className="tiny muted num" style={{ position: 'absolute', left: `${x(i)}%`, transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>
-                {p.label}
-              </span>
-            ) : null,
-          )}
+        <div ref={axisRef} style={{ gridColumn: 2, position: 'relative', height: 18, marginTop: 6 }} aria-hidden="true">
+          {step !== null &&
+            width !== null &&
+            points.map((p, i) =>
+              (n - 1 - i) % step === 0 ? (
+                <span key={p.label} className="tiny muted num" style={{ position: 'absolute', left: `${x(i)}%`, transform: `translateX(${shift[edgeAlign(p.label, (x(i) / 100) * width, (1 - x(i) / 100) * width)]})`, whiteSpace: 'nowrap' }}>
+                  {p.label}
+                </span>
+              ) : null,
+            )}
         </div>
       </div>
       <Legend
