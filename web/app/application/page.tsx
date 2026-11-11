@@ -37,6 +37,7 @@ export default async function ApplicationStatus({ searchParams }: { searchParams
     );
   }
   if (s.role === 'admin') redirect('/admin');
+  if (s.status === 'pending' && s.archived) redirect('/auth/signout?next=%2Flogin&e=declined');
   const sb = await createClient();
   const { data: h } = s.homeownerId ? await sb.from('homeowners').select('first_name, last_name, street, house, email, status, created_at').eq('id', s.homeownerId).maybeSingle() : { data: null };
   const { data: a } = s.homeownerId ? await sb.from('applications').select('id_back_path').eq('homeowner_id', s.homeownerId).maybeSingle() : { data: null };

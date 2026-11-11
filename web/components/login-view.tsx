@@ -16,6 +16,7 @@ const REASONS: Record<string, FormMsg> = {
   inactive: { text: 'This account is inactive. Contact an HOA officer to reactivate it.' },
   not_admin: { text: "This account doesn't have admin access.", link: { href: '/login', label: 'Use resident sign-in' } },
   no_household: { text: 'This account is not linked to a household yet. Contact an HOA officer.' },
+  declined: { text: "Your application was not approved by the HOA admin, so this account can't sign in. Contact the HOA office if you think this is a mistake." },
   unconfirmed: { text: 'Confirm your email first — open the link we sent when you applied.' },
   link_expired: { text: 'That link has expired or was already used. Sign in, or request a new one.' },
   link_invalid: { text: 'That link is incomplete. Open the newest email and try again.' },

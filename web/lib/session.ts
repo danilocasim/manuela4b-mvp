@@ -59,7 +59,10 @@ export async function requireResident(): Promise<SessionCtx> {
   if (!s) redirect('/login');
   if (s.role === 'admin') redirect('/admin');
   if (!s.homeownerId) return signOutTo('/login', 'no_household');
-  if (s.status === 'pending') redirect('/application');
+  if (s.status === 'pending') {
+    if (s.archived) return signOutTo('/login', 'declined');
+    redirect('/application');
+  }
   if (s.status !== 'active' || s.archived) return signOutTo('/login', 'inactive');
   if (!s.emailConfirmed) return signOutTo('/login', 'unconfirmed');
   return s;

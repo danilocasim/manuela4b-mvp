@@ -43,6 +43,8 @@ const recordAttempt = (prefix: string, identifier: string, ip: string, success: 
 
 type FormMsg = { text: string; link?: { href: string; label: string } };
 
+const DECLINED: FormMsg = { text: "Your application was not approved by the HOA admin, so this account can't sign in. Contact the HOA office if you think this is a mistake." };
+
 /** C01 / A01 — identifier resolver, throttle, then portal and eligibility checks. */
 export async function signIn(input: { identifier: string; password: string; portal: Role }): Promise<ActionResult<{ redirect: string }> & { message?: FormMsg }> {
   const identifier = input.identifier.trim();
@@ -83,7 +85,15 @@ export async function signIn(input: { identifier: string; password: string; port
   if (input.portal === 'admin' && state.role !== 'admin') return out({ text: "This account doesn't have admin access.", link: { href: '/login', label: 'Use resident sign-in' } }, 'not_admin');
   if (input.portal === 'resident' && state.role === 'admin') return out({ text: 'Officer accounts sign in through the admin portal.', link: { href: '/admin/login', label: 'Go to admin sign-in' } }, 'officer');
   if (state.role === 'admin') return ok({ redirect: '/admin' });
-  if (state.status === 'pending') return ok({ redirect: '/application' });
+  if (state.status === 'pending') {
+    if (state.archived) return out(DECLINED, 'declined');
+    // The session is kept so the status link works; a pending account can only read its own application.
+    const m = {
+      text: "Your account is still waiting for approval from the HOA admin. An officer checks your ID and address first, usually within 2–3 days. You can use the portal once it's approved.",
+      link: { href: '/application', label: 'Check your application status' },
+    };
+    return { ...fail(m.text, 'pending'), message: m };
+  }
   if (state.status !== 'active' || state.archived) return out({ text: 'This account is inactive. Contact an HOA officer to reactivate it.' }, 'inactive');
   return ok({ redirect: '/home' });
 }
