@@ -20,18 +20,20 @@ function useWidth<T extends HTMLElement>() {
 
 // Axis labels are 11.5px with tabular figures: about 6.6px per character, plus breathing room between labels.
 const LABEL_CHAR_PX = 6.6;
-const LABEL_GAP_PX = 14;
+const LABEL_GAP_PX = 10;
 const labelPx = (label: string) => label.length * LABEL_CHAR_PX;
 
 /**
  * Show every `step`-th label, counted back from the newest point so the latest period is always named.
  * The step is the smallest that keeps neighbouring labels from touching at the measured width;
- * `minEvery` keeps the caller's spacing on wide screens. Null while the width is unknown.
+ * `minEvery` keeps the caller's spacing on wide screens, and `snap` rounds it up to a calendar unit (7 = weekly ticks for days).
+ * Null while the width is unknown.
  */
-function labelStep(labels: string[], pitch: number | null, minEvery: number): number | null {
+function labelStep(labels: string[], pitch: number | null, minEvery: number, snap = 1): number | null {
   if (pitch === null || pitch <= 0) return null;
   const widest = Math.max(0, ...labels.map(labelPx));
-  return Math.max(minEvery, Math.ceil((widest + LABEL_GAP_PX) / pitch));
+  const step = Math.max(minEvery, Math.ceil((widest + LABEL_GAP_PX) / pitch));
+  return step > 1 && snap > 1 ? Math.ceil(step / snap) * snap : step;
 }
 
 /** Keep a label inside the plot: anchor it to the left or right edge when centring would overflow. */
@@ -84,6 +86,7 @@ export function Bars({
   tipFormat,
   stacked = true,
   labelEvery = 1,
+  labelSnap = 1,
   legend = series.length > 1,
 }: {
   data: BarDatum[];
@@ -94,6 +97,8 @@ export function Bars({
   tipFormat?: (n: number) => string;
   stacked?: boolean;
   labelEvery?: number;
+  /** Round label spacing up to this many columns (7 for daily data). */
+  labelSnap?: number;
   legend?: boolean;
 }) {
   const totals = data.map((d) => (stacked ? d.values.reduce((a, b) => a + b, 0) : Math.max(0, ...d.values)));
@@ -107,6 +112,7 @@ export function Bars({
     data.map((d) => d.label),
     pitch,
     labelEvery,
+    labelSnap,
   );
   // Many narrow columns (weeks, days on a phone): thin gaps and full-width bars read as one series instead of hairlines.
   const dense = pitch !== null && pitch < 16;

@@ -382,7 +382,14 @@ function Collections({ r }: { r: Report }) {
         {buckets.every((b) => b.amount === 0) ? (
           <Empty icon="chart" title="No payments in this range" />
         ) : (
-          <Bars data={buckets.map((b) => ({ label: grain === 'months' ? b.label.split(' ')[0] : b.label, values: [b.amount], partial: b.partial }))} series={[{ name: 'Received', color: 'var(--c1)' }]} label={`Receipts by ${grain}`} tipFormat={peso} labelEvery={Math.ceil(buckets.length / 12)} />
+          <Bars
+            data={buckets.map((b) => ({ label: grain === 'months' ? b.label.split(' ')[0] : b.label, values: [b.amount], partial: b.partial }))}
+            series={[{ name: 'Received', color: 'var(--c1)' }]}
+            label={`Receipts by ${grain}`}
+            tipFormat={peso}
+            labelEvery={Math.ceil(buckets.length / 12)}
+            labelSnap={grain === 'days' ? 7 : 1}
+          />
         )}
         <Exact>
           <BucketTable rows={buckets} />
