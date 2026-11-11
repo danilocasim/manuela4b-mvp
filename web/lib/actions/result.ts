@@ -5,7 +5,7 @@ export const ok = <T,>(data: T): ActionResult<T> => ({ ok: true, data });
 export const fail = (error: string, code?: string, field?: string): ActionResult<never> => ({ ok: false, error, code, field });
 
 /** Postgres function error codes (P0001 messages) → resident/officer copy. */
-const COPY: Record<string, string> = {
+export const COPY: Record<string, string> = {
   forbidden: "You don't have access to do that.",
   not_active_resident: 'Only active residents can do that.',
   not_found: "That record doesn't exist anymore. Refresh the page.",
@@ -54,6 +54,7 @@ const COPY: Record<string, string> = {
   step_up_required: 'Confirm the email code first.',
   duplicate_name_address: 'A homeowner with this name already exists at this address.',
   duplicate_email: 'This email belongs to another homeowner.',
+  phone_taken: 'This mobile number is already used by another account (it can be used to sign in). Use a different number, or sign in to that account.',
 };
 
 export function dbError(err: { message?: string; code?: string } | null | undefined): ActionResult<never> {
@@ -61,6 +62,7 @@ export function dbError(err: { message?: string; code?: string } | null | undefi
   if (err?.code === '23505') {
     if (msg.includes('homeowners_name_address_uq')) return fail(COPY.duplicate_name_address, 'duplicate_name_address', 'name');
     if (msg.includes('homeowners_email_uq')) return fail(COPY.duplicate_email, 'duplicate_email', 'email');
+    if (msg.includes('profiles_phone_e164_key')) return fail(COPY.phone_taken, 'phone_taken', 'contact');
     return fail('That record already exists.', 'duplicate');
   }
   if (err?.code === '23P01') return fail(COPY.slot_taken, 'slot_taken');

@@ -7,8 +7,17 @@ import { env } from '@/lib/env';
 import { getSession } from '@/lib/session';
 import { adminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
-import { STREETS, type Role } from '@/lib/types';
-import { fail, ok, type ActionResult } from './result';
+import { STREETS, type Role, type Street } from '@/lib/types';
+import { COPY, fail, ok, type ActionResult } from './result';
+
+/** PH mobile → +639XXXXXXXXX, the same rule as public.normalize_ph_mobile(). */
+function phE164(v: string): string | null {
+  const d = v.replace(/\D/g, '');
+  if (/^09\d{9}$/.test(d)) return `+63${d.slice(1)}`;
+  if (/^639\d{9}$/.test(d)) return `+${d}`;
+  if (/^9\d{9}$/.test(d)) return `+63${d}`;
+  return null;
+}
 
 const hash = (v: string) => createHmac('sha256', env().AUTH_HASH_PEPPER).update(v.trim().toLowerCase()).digest('hex');
 
@@ -119,12 +128,22 @@ export async function register(form: FormData): Promise<ActionResult<{ email: st
   if ((front as File).size + (back as File).size > 8 * 1024 * 1024) return fail('Both images together must be 8 MB or smaller.', 'invalid', 'back');
 
   const db = adminClient();
-  const [{ data: taken }, { data: emailUsed }] = await Promise.all([
+  const phone = phE164(contact)!; // the format was validated above
+  const first = parts.slice(0, -1).join(' ');
+  const last = parts.at(-1)!;
+  // Each of these is unique in the database. GoTrue reports a clash inside the signup trigger only as
+  // "Database error saving new user", so check them first and point at the field.
+  const [{ data: taken }, { data: emailUsed }, { data: phoneUsed }, { data: sameAddress }] = await Promise.all([
     db.from('profiles').select('id').eq('username', username).maybeSingle(),
     db.from('homeowners').select('id').eq('email', email).maybeSingle(),
+    db.from('profiles').select('id').eq('phone_e164', phone).maybeSingle(),
+    db.from('homeowners').select('first_name, last_name').eq('street', street as Street).eq('house', house),
   ]);
   if (taken) return fail('That username is taken. Try another.', 'taken', 'username');
   if (emailUsed) return fail('An account with this email already exists. Sign in or reset your password.', 'taken', 'email');
+  if (phoneUsed) return fail(COPY.phone_taken, 'taken', 'contact');
+  if (sameAddress?.some((h) => `${h.first_name} ${h.last_name}`.toLowerCase() === name.toLowerCase()))
+    return fail(`${name} at ${house} ${street} St. is already on the homeowner roster. Contact the HOA office to get portal access for that record.`, 'taken', 'name');
 
   const sb = await createClient();
   const { data, error } = await sb.auth.signUp({
@@ -132,19 +151,30 @@ export async function register(form: FormData): Promise<ActionResult<{ email: st
     password,
     options: {
       emailRedirectTo: `${env().APP_URL.replace(/\/$/, '')}/auth/confirm?next=/application`,
-      data: { application: true, username, first_name: parts.slice(0, -1).join(' '), last_name: parts.at(-1), street, house, contact },
+      data: { application: true, username, first_name: first, last_name: last, street, house, contact },
     },
   });
   if (error || !data.user) {
     console.error('[register] signUp failed', error?.code, error?.message);
     if (error?.code === 'weak_password') return fail('Choose a stronger password.', 'weak', 'password');
+    if (error?.code === 'user_already_exists' || error?.code === 'email_exists' || /already registered/i.test(error?.message ?? ''))
+      return fail('An account with this email already exists. Sign in or reset your password.', 'taken', 'email');
+    if (error?.code === 'email_address_invalid') return fail("This email address can't be used. Enter a different one.", 'invalid', 'email');
     if (error?.code === 'over_email_send_rate_limit' || error?.status === 429) return fail('Too many sign-up emails right now. Try again in a few minutes.', 'rate_limited');
     // GoTrue rolls the signup back when the confirmation email can't be sent.
     if (/sending confirmation email/i.test(error?.message ?? '')) return fail("We couldn't send the confirmation email to this address, so the account wasn't created. Try again later or contact the HOA office.", 'email_failed');
-    return fail("We couldn't create the account. Check the details and try again.", 'signup_failed');
+    // A unique value taken between the checks above and the insert.
+    if (/database error saving new user/i.test(error?.message ?? ''))
+      return fail('Your username, email or mobile number was just used by another account. Check them on step 1 and try again.', 'signup_conflict');
+    return fail("We couldn't create the account right now. Try again in a few minutes; if it keeps failing, contact the HOA office.", 'signup_failed');
   }
   if (!data.user.identities?.length) return fail('An account with this email already exists. Sign in or reset your password.', 'taken', 'email');
   const uid = data.user.id;
+  // GoTrue hands back an existing, unconfirmed user instead of creating one (no trigger, no homeowner).
+  // That account isn't ours to roll back, so never delete it here.
+  const { data: created } = await db.from('profiles').select('homeowner_id').eq('id', uid).maybeSingle();
+  if (!created?.homeowner_id) return fail('An account with this email already exists. Sign in or reset your password.', 'taken', 'email');
+  const hid = created.homeowner_id;
   try {
     const store = db.storage.from('id-documents');
     const paths = { front: `${uid}/front.${extOf((front as File).type)}`, back: `${uid}/back.${extOf((back as File).type)}` };
@@ -152,17 +182,14 @@ export async function register(form: FormData): Promise<ActionResult<{ email: st
       const { error: up } = await store.upload(paths[k], f as File, { contentType: (f as File).type, upsert: true });
       if (up) throw new Error(up.message);
     }
-    const { data: prof } = await db.from('profiles').select('homeowner_id').eq('id', uid).single();
-    if (!prof?.homeowner_id) throw new Error('the signup trigger did not create a homeowner');
     const { data: settings } = await db.from('app_settings').select('terms_version').single();
-    const { error: appErr } = await db.from('applications').insert({ homeowner_id: prof.homeowner_id, user_id: uid, id_front_path: paths.front, id_back_path: paths.back, terms_version: settings?.terms_version ?? 'unversioned', terms_accepted_at: new Date().toISOString() });
+    const { error: appErr } = await db.from('applications').insert({ homeowner_id: hid, user_id: uid, id_front_path: paths.front, id_back_path: paths.back, terms_version: settings?.terms_version ?? 'unversioned', terms_accepted_at: new Date().toISOString() });
     if (appErr) throw new Error(appErr.message);
   } catch (err) {
     console.error('[register] upload or application failed; rolling back', err);
-    const { data: prof } = await db.from('profiles').select('homeowner_id').eq('id', uid).maybeSingle();
     await db.storage.from('id-documents').remove([`${uid}/front.jpg`, `${uid}/front.png`, `${uid}/front.webp`, `${uid}/back.jpg`, `${uid}/back.png`, `${uid}/back.webp`]);
     await db.auth.admin.deleteUser(uid);
-    if (prof?.homeowner_id) await db.from('homeowners').delete().eq('id', prof.homeowner_id);
+    await db.from('homeowners').delete().eq('id', hid);
     return fail("We couldn't upload your ID. Check the images and try again.", 'upload_failed');
   }
   // With auto-confirm on (staging until a sending domain exists, D24) GoTrue signs the user in right away.
