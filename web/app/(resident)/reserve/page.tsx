@@ -269,8 +269,8 @@ export default function Reserve() {
 
 function MyBooking({ r, onPay, onReceipt }: { r: Reservation; onPay: () => void; onReceipt: () => void }) {
   const upcoming = r.date >= TODAY;
-  // An officer may approve before payment ("holds the slot"); the resident can still pay online.
-  const payable = r.status !== 'rejected' && r.paid === 0 && upcoming;
+  // Unpaid requests are never listed (D28); a legacy request approved before payment (D27) can still be paid online.
+  const payable = r.status === 'approved' && r.paid === 0 && upcoming;
   return (
     <li className="list-item" style={{ flexWrap: 'wrap' }}>
       <span className="datebox" aria-hidden="true">
@@ -286,7 +286,7 @@ function MyBooking({ r, onPay, onReceipt }: { r: Reservation; onPay: () => void;
         </small>
       </span>
       <span className="row" style={{ gap: 6 }}>
-        {r.review === 'conflict' && r.status === 'pending' ? <span className="pill pill--bad">Slot conflict — HOA will contact you</span> : payable && r.status === 'pending' ? <span className="pill pill--warn">Awaiting payment</span> : !upcoming && r.status === 'pending' ? <span className="pill pill--neutral">Expired</span> : <StatusPill kind="res" value={r.status} />}
+        {r.review === 'conflict' && r.status === 'pending' ? <span className="pill pill--bad">Slot conflict — HOA will contact you</span> : r.paymentReview ? <span className="pill pill--warn">Payment being checked — HOA will contact you</span> : <StatusPill kind="res" value={r.status} />}
         {(r.paid > 0 || r.status === 'approved') && <StatusPill kind="resPay" value={resPay(r)} />}
         {payable && (
           <button type="button" className="btn btn-primary btn-sm" onClick={onPay}>

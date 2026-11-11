@@ -224,9 +224,45 @@ async function readCursor(sb: SupabaseClient, userId: string): Promise<string> {
   return data?.read_until ? stamp(data.read_until)! : '1970-01-01T00:00';
 }
 
+/*
+ * D28 — a booking exists once it is paid. Booking creates the row first so PayMongo has something to settle;
+ * until then it is an unfinished checkout and no screen lists it. The expire-holds job deletes them.
+ * Exception: a payment PayMongo reported but that didn't match (attempt in review) keeps its booking visible.
+ */
+const isUnfinishedReservation = (r: Row) => r.status === 'pending' && Number(r.paid_centavos) === 0;
+/** An equipment checkout in progress: hidden, but its units stay held until the checkout expires. */
+const isOpenHold = (b: Row) => b.state === 'pending_payment' && b.finance === 'unpaid';
+/** An equipment checkout that expired or was abandoned before payment. */
+const isAbandoned = (b: Row) => b.state === 'cancelled' && b.finance === 'unpaid';
+
+/** `purpose:target` of attempts waiting for an officer (RLS: officers see all, residents their own). */
+async function attemptsInReview(sb: SupabaseClient): Promise<Set<string>> {
+  const { data } = await sb.from('payment_attempts').select('purpose, target_id').eq('status', 'review');
+  return new Set((data ?? []).map((a) => `${a.purpose}:${a.target_id}`));
+}
+
+function bookingLists(reservations: Row[], bookings: Row[], itemsBy: Map<unknown, Row[]>, review: Set<string>) {
+  const visible: Reservation[] = [];
+  for (const r of reservations) {
+    const inReview = review.has(`facility:${r.id}`);
+    if (isUnfinishedReservation(r) && !inReview) continue;
+    visible.push(inReview ? { ...mapReservation(r), paymentReview: true } : mapReservation(r));
+  }
+  const eqBookings: EqBooking[] = [];
+  const eqHolds: EqBooking[] = [];
+  for (const b of bookings) {
+    const inReview = review.has(`equipment:${b.id}`);
+    const mapped = mapEqBooking(b, itemsBy.get(b.id) ?? []);
+    if (inReview) eqBookings.push({ ...mapped, paymentReview: true });
+    else if (isOpenHold(b)) eqHolds.push(mapped);
+    else if (!isAbandoned(b)) eqBookings.push(mapped);
+  }
+  return { reservations: visible, eqBookings, eqHolds };
+}
+
 export async function loadAdminDb(s: SessionCtx): Promise<Db> {
   const sb = await createClient();
-  const [homeowners, profiles, applications, members, rates, payments, reservations, equipment, bookings, items, announcements, feedback, photos, activity, cursor] = await Promise.all([
+  const [homeowners, profiles, applications, members, rates, payments, reservations, equipment, bookings, items, announcements, feedback, photos, activity, cursor, review] = await Promise.all([
     all(sb, 'homeowners', '*'),
     all(sb, 'profiles', 'id, homeowner_id, username, photo_path, role'),
     all(sb, 'applications', 'homeowner_id, id_front_path, id_back_path'),
@@ -242,6 +278,7 @@ export async function loadAdminDb(s: SessionCtx): Promise<Db> {
     all(sb, 'feedback_photos', 'id, feedback_id, path, caption'),
     all(sb, 'activity_log', 'id, homeowner_id, type, text, actor_name, at'),
     readCursor(sb, s.userId),
+    attemptsInReview(sb),
   ]);
   const profByHome = new Map(profiles.filter((p) => p.homeowner_id).map((p) => [p.homeowner_id, p]));
   const appByHome = new Map(applications.map((a) => [a.homeowner_id, a]));
@@ -250,6 +287,7 @@ export async function loadAdminDb(s: SessionCtx): Promise<Db> {
   const avatars = await signedUrls('avatars', [...profiles.map((p) => p.photo_path), s.photoPath ?? '']);
   const photoUrls = await signedUrls('incident-photos', photos.map((p) => p.path));
   const itemsBy = groupBy(items, 'booking_id');
+  const lists = bookingLists(reservations, bookings, itemsBy, review);
   const photosBy = groupBy(photos, 'feedback_id');
   return {
     homeowners: homeowners.map((h) => {
@@ -257,9 +295,10 @@ export async function loadAdminDb(s: SessionCtx): Promise<Db> {
       return mapHomeowner(h, prof, appByHome.get(h.id), memByHome.get(h.id) ?? [], prof?.photo_path ? avatars.get(prof.photo_path) ?? null : null, 0, ratesByHome.get(h.id) ?? []);
     }),
     payments: payments.map(mapPayment),
-    reservations: reservations.map(mapReservation),
+    reservations: lists.reservations,
     equipment: equipment.map(mapEquipment),
-    eqBookings: bookings.map((b) => mapEqBooking(b, itemsBy.get(b.id) ?? [])),
+    eqBookings: lists.eqBookings,
+    eqHolds: lists.eqHolds,
     announcements: announcements.map(mapAnnouncement),
     feedback: feedback.map((f) => mapFeedback(f, photosBy.get(f.id) ?? [], photoUrls)),
     activity: activity.map(mapActivity),
@@ -281,7 +320,7 @@ export async function loadResidentDb(s: SessionCtx): Promise<Db> {
   const sb = await createClient();
   const me = s.homeownerId!;
   const today = manilaParts(serverNow().toISOString()).date;
-  const [home, members, rates, application, payments, reservations, occupancy, equipment, bookings, items, commitments, announcements, feedback, photos, reminders, cursor] = await Promise.all([
+  const [home, members, rates, application, payments, reservations, occupancy, equipment, bookings, items, commitments, announcements, feedback, photos, reminders, cursor, review] = await Promise.all([
     sb.from('homeowners').select('*').eq('id', me).single(),
     all(sb, 'household_members', 'homeowner_id, name, relation'),
     all(sb, 'dues_rates', 'homeowner_id, effective_from, monthly_due_centavos', ['homeowner_id', 'effective_from']),
@@ -298,12 +337,14 @@ export async function loadResidentDb(s: SessionCtx): Promise<Db> {
     all(sb, 'feedback_photos', 'id, feedback_id, path, caption'),
     all(sb, 'activity_log', 'id, homeowner_id, type, text, actor_name, at'),
     readCursor(sb, s.userId),
+    attemptsInReview(sb),
   ]);
   if (home.error) throw new Error(`homeowner: ${home.error.message}`);
   const avatars = await signedUrls('avatars', [s.photoPath ?? '']);
   const photoUrls = await signedUrls('incident-photos', photos.map((p) => p.path));
-  const own = reservations.map(mapReservation);
-  const ownIds = new Set(own.map((r) => r.id));
+  const itemsBy = groupBy(items, 'booking_id');
+  const lists = bookingLists(reservations, bookings, itemsBy, review);
+  const ownIds = new Set(reservations.map((r) => r.id));
   const others: Reservation[] = ((occupancy.data ?? []) as Row[])
     .filter((o) => !ownIds.has(o.id))
     .map((o) => ({
@@ -327,9 +368,8 @@ export async function loadResidentDb(s: SessionCtx): Promise<Db> {
       purpose: '',
     }));
   const eqById = new Map(equipment.map((e) => [e.id, e]));
-  const itemsBy = groupBy(items, 'booking_id');
-  const ownBookings = bookings.map((b) => mapEqBooking(b, itemsBy.get(b.id) ?? []));
-  const ownBookingIds = new Set(ownBookings.map((b) => b.id));
+  // Own rows (including unfinished checkouts) are excluded from the anonymous commitments so nothing counts twice.
+  const ownBookingIds = new Set(bookings.map((b) => b.id));
   const otherBookings: EqBooking[] = ((commitments.data ?? []) as Row[])
     .filter((c) => !ownBookingIds.has(c.id))
     .map((c) => ({
@@ -355,9 +395,10 @@ export async function loadResidentDb(s: SessionCtx): Promise<Db> {
   return {
     homeowners: [mapHomeowner(home.data, { username: s.username }, application.data ?? undefined, members, s.photoPath ? avatars.get(s.photoPath) ?? null : null, me, rates)],
     payments: payments.map(mapPayment),
-    reservations: [...own, ...others],
+    reservations: [...lists.reservations, ...others],
     equipment: equipment.map(mapEquipment),
-    eqBookings: [...ownBookings, ...otherBookings],
+    eqBookings: [...lists.eqBookings, ...otherBookings],
+    eqHolds: lists.eqHolds,
     announcements: announcements.map(mapAnnouncement),
     feedback: feedback.map((f) => mapFeedback(f, photosBy.get(f.id) ?? [], photoUrls)),
     activity: reminders.map(mapActivity),

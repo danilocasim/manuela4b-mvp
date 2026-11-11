@@ -248,7 +248,7 @@ export function buildReport(db: Db, f: ReportFilters): Report {
   const venueMoney = sum(approved, (r) => r.paid);
   const eq = db.eqBookings.filter((b) => b.start >= f.from && b.start <= f.to && inStreet(hmap.get(b.homeownerId)));
   const eqQty = db.equipment.map((e) => ({ label: e.name, value: sum(eq.filter((b) => b.state !== 'cancelled'), (b) => sum(b.items.filter((i) => i.eqId === e.id), (i) => i.qty)) })).filter((x) => x.value > 0);
-  const eqStates = ['pending_payment', 'confirmed', 'checked_out', 'returned', 'cancel_requested', 'cancelled', 'payment_review'].map((s) => ({ state: s, count: eq.filter((b) => b.state === s).length }));
+  const eqStates = ['confirmed', 'checked_out', 'returned', 'cancel_requested', 'cancelled', 'payment_review'].map((s) => ({ state: s, count: eq.filter((b) => b.state === s).length }));
   const live = eq.filter((b) => b.mode === 'live');
   const test = eq.filter((b) => b.mode === 'test');
   const eqGross = sum(live, eqMoney);

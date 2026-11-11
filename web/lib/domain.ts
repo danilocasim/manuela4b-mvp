@@ -203,10 +203,11 @@ export const isOverdue = (b: EqBooking) => b.state === 'checked_out' && b.end < 
 const holdEnd = (b: EqBooking) => (b.state === 'checked_out' && b.end < TODAY ? '9999-12-31' : b.end);
 
 export function committed(db: Db, eqId: string, from: string, to: string, excludeId = -1): number {
+  const holding = [...db.eqBookings, ...(db.eqHolds ?? [])];
   let peak = 0;
   for (const d of datesBetween(from, to)) {
     let q = 0;
-    for (const b of db.eqBookings) {
+    for (const b of holding) {
       if (b.id === excludeId || !HOLDING.includes(b.state) || d < b.start || d > holdEnd(b)) continue;
       for (const it of b.items) if (it.eqId === eqId) q += it.qty;
     }
@@ -221,9 +222,9 @@ export function available(db: Db, eqId: string, from: string, to: string, exclud
   return Math.max(0, e.stock - committed(db, eqId, from, to, excludeId));
 }
 
-/** Peak demand already promised from today on; stock may not drop below it. */
+/** Peak demand already promised from today on (open checkouts included); stock may not drop below it. */
 export function peakCommitted(db: Db, eqId: string): number {
-  const ends = db.eqBookings.filter((b) => HOLDING.includes(b.state)).map((b) => (b.end < TODAY ? TODAY : b.end));
+  const ends = [...db.eqBookings, ...(db.eqHolds ?? [])].filter((b) => HOLDING.includes(b.state)).map((b) => (b.end < TODAY ? TODAY : b.end));
   const until = ends.length ? ends.sort().at(-1)! : TODAY;
   return committed(db, eqId, TODAY, until);
 }

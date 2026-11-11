@@ -1069,6 +1069,13 @@ export type Database = {
         Returns: Json
       }
       current_period: { Args: never; Returns: string }
+      delete_unfinished_checkout: {
+        Args: {
+          p_id: number
+          p_purpose: Database["public"]["Enums"]["attempt_purpose"]
+        }
+        Returns: boolean
+      }
       due_for: {
         Args: { p_homeowner: number; p_period: string }
         Returns: number
@@ -1246,6 +1253,14 @@ export type Database = {
           p_urgency: Database["public"]["Enums"]["urgency"]
         }
         Returns: Json
+      }
+      unfinished_checkouts: {
+        Args: { p_minutes?: number }
+        Returns: {
+          checkout_ids: string[]
+          purpose: Database["public"]["Enums"]["attempt_purpose"]
+          target_id: number
+        }[]
       }
       update_my_profile: {
         Args: {

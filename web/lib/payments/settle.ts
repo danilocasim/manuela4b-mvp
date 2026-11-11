@@ -2,7 +2,7 @@ import 'server-only';
 import { env } from '@/lib/env';
 import { receiptMail, sendMail } from '@/lib/email/send';
 import { adminClient } from '@/lib/supabase/admin';
-import { getCheckout, refundedTotal, type CheckoutState } from './paymongo';
+import { expireCheckout, getCheckout, refundedTotal, type CheckoutState } from './paymongo';
 
 export type SettleOutcome = { outcome: string; receipt?: string; reason?: string };
 
@@ -89,6 +89,42 @@ export async function syncRefunds(attemptId: number): Promise<{ outcome: 'not_fo
   const { error } = await db.rpc('record_equipment_refund', { p_id: a.target_id, p_refunded_centavos: total });
   if (error) throw new Error(`refund ${a.target_id}: ${error.message}`);
   return { outcome: 'refund_recorded', ref: b.ref, refunded: total };
+}
+
+/**
+ * D28 — unpaid bookings are unfinished checkouts. Once one is older than `minutes`, close its PayMongo
+ * checkouts so they can no longer be paid; settle it if a payment did arrive, otherwise delete it.
+ * A PayMongo error leaves the row for the next run.
+ */
+export async function removeUnfinishedCheckouts(minutes = 120): Promise<{ removed: number; settled: number; kept: number; errors: number }> {
+  const db = adminClient();
+  const { data, error } = await db.rpc('unfinished_checkouts', { p_minutes: minutes });
+  if (error) throw new Error(`unfinished_checkouts: ${error.message}`);
+  const tally = { removed: 0, settled: 0, kept: 0, errors: 0 };
+  for (const row of data ?? []) {
+    try {
+      let paid = false;
+      for (const checkoutId of row.checkout_ids) {
+        await expireCheckout(checkoutId);
+        if (!(await getCheckout(checkoutId)).paid) continue;
+        paid = true;
+        const { data: a } = await db.from('payment_attempts').select('id').eq('checkout_id', checkoutId).maybeSingle();
+        if (a) await reconcileAttempt(a.id);
+      }
+      if (paid) {
+        tally.settled++;
+        continue;
+      }
+      const { data: gone, error: delErr } = await db.rpc('delete_unfinished_checkout', { p_purpose: row.purpose, p_id: row.target_id });
+      if (delErr) throw new Error(delErr.message);
+      if (gone) tally.removed++;
+      else tally.kept++;
+    } catch (err) {
+      tally.errors++;
+      console.error(`[jobs] unfinished ${row.purpose} ${row.target_id}`, err);
+    }
+  }
+  return tally;
 }
 
 async function sendReceipt(a: Attempt, receipt: string, method: 'gcash' | 'maya', paidAt: string | null) {

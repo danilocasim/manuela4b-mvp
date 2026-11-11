@@ -2,7 +2,7 @@
 -- The race cases (two sessions) are in scripts/concurrency-check.sh.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(80);
+select plan(85);
 
 create temp table f as
 select
@@ -62,7 +62,8 @@ select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
            where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute')
              and p.proname in ('create_payment_attempt', 'settle_payment_attempt', 'mark_attempt', 'expire_stale_attempts', 'record_equipment_refund',
-                               'next_ref', 'resolve_login_email', 'account_state', 'remaining_due', 'eq_committed', 'handle_new_user', 'due_for', '_track_dues_rate')), 0,
+                               'next_ref', 'resolve_login_email', 'account_state', 'remaining_due', 'eq_committed', 'handle_new_user', 'due_for', '_track_dues_rate',
+                               'unfinished_checkouts', 'delete_unfinished_checkout')), 0,
           'payment settlement, refunds, numbering and login lookups are service-role only');
 
 select pg_temp.act_as((select maria_uid from f));
@@ -228,6 +229,19 @@ reset role;
 select is((select string_agg((user_id = '00000000-0000-4000-a000-0000000000ad')::text || ':' || (read_until > now() - interval '1 minute')::text, ',' order by user_id = '00000000-0000-4000-a000-0000000000ad')
            from public.notification_reads where user_id in ((select maria_uid from f), '00000000-0000-4000-a000-0000000000ad')),
           'false:true,true:false', 'marking read moves only the caller''s cursor');
+
+/* ---------- unfinished checkouts (D28): only never-paid bookings are removed ---------- */
+select is((select count(*)::int from public.unfinished_checkouts(0) u
+           left join public.reservations r on u.purpose = 'facility' and r.id = u.target_id
+           left join public.equipment_bookings b on u.purpose = 'equipment' and b.id = u.target_id
+           where coalesce(r.paid_centavos, 0) > 0 or b.finance not in ('unpaid')), 0, 'unfinished_checkouts lists no paid booking');
+select is(public.delete_unfinished_checkout('facility', (select min(id) from public.reservations where paid_centavos > 0)), false, 'a paid reservation is never deleted');
+select is(public.delete_unfinished_checkout('equipment', (select min(id) from public.equipment_bookings where finance = 'paid')), false, 'a paid equipment booking is never deleted');
+create temp table unfinished as
+  select min(r.id) as id from public.reservations r where r.status = 'pending' and r.paid_centavos = 0
+    and not exists (select 1 from public.payment_attempts a where a.purpose = 'facility' and a.target_id = r.id and a.status in ('created', 'paid', 'review'));
+select is(public.delete_unfinished_checkout('facility', (select id from unfinished)), true, 'an unpaid request with no live checkout is deleted');
+select is((select count(*)::int from public.reservations where id = (select id from unfinished)), 0, 'the deleted request is gone');
 
 select * from finish();
 rollback;

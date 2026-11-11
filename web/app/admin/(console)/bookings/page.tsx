@@ -35,8 +35,9 @@ export default function Bookings() {
         value={tab}
         onChange={setTab}
         items={[
+          // Unpaid checkouts are not bookings (D28): "pending" here means paid but waiting for an officer (slot conflict).
           { value: 'spaces', label: 'Court & Clubhouse', count: db.reservations.filter((r) => r.status === 'pending' && !r.archived && r.date >= TODAY).length },
-          { value: 'equipment', label: 'Equipment bookings', count: db.eqBookings.filter((b) => ['pending_payment', 'confirmed', 'checked_out', 'cancel_requested', 'payment_review'].includes(b.state)).length },
+          { value: 'equipment', label: 'Equipment bookings', count: db.eqBookings.filter((b) => ['confirmed', 'checked_out', 'cancel_requested', 'payment_review'].includes(b.state)).length },
           { value: 'inventory', label: 'Inventory', count: db.equipment.length },
         ]}
       />
@@ -220,6 +221,7 @@ function Spaces({ initialQ }: { initialQ: string }) {
                         <div className="stack-sm" style={{ gap: 4, alignItems: 'flex-start' }}>
                           <StatusPill kind="res" value={r.status} />
                           {r.review === 'conflict' && r.status === 'pending' && <span className="tag tag--bad">Paid · slot conflict</span>}
+                          {r.paymentReview && <span className="tag tag--bad">Payment in review · check PayMongo</span>}
                           {r.status === 'pending' && past && <span className="tag">Expired</span>}
                         </div>
                       </td>
@@ -282,7 +284,7 @@ function Spaces({ initialQ }: { initialQ: string }) {
             onClose={() => setAct(null)}
             body={
               <p>
-                {act.r.residentName} · {facility(act.r.facility).name} · {fmtDate(act.r.date)}, {fmtTimeRange(act.r.start, act.r.end)}. {act.r.paid ? `Paid ${peso(act.r.paid)}.` : 'Not paid yet — approving holds the slot.'}
+                {act.r.residentName} · {facility(act.r.facility).name} · {fmtDate(act.r.date)}, {fmtTimeRange(act.r.start, act.r.end)}. Paid {peso(act.r.paid)}.
               </p>
             }
             onConfirm={async () => {
@@ -340,7 +342,7 @@ function Spaces({ initialQ }: { initialQ: string }) {
 
 const STATE_OPTIONS: [EqState | 'all', string][] = [
   ['all', 'All states'],
-  ['pending_payment', 'Awaiting payment'],
+  // No "Awaiting payment": unpaid checkouts are not bookings (D28).
   ['confirmed', 'Confirmed'],
   ['checked_out', 'Picked up'],
   ['returned', 'Returned'],
@@ -424,7 +426,7 @@ function EquipmentBookings({ initialQ }: { initialQ: string }) {
               {pg.items.map((b) => {
                 const h = homeowner(db, b.homeownerId)!;
                 const canPickup = b.state === 'confirmed' && b.start <= TODAY && TODAY <= b.end;
-                const beforePickup = ['pending_payment', 'confirmed', 'cancel_requested', 'payment_review'].includes(b.state);
+                const beforePickup = ['confirmed', 'cancel_requested', 'payment_review'].includes(b.state);
                 return (
                   <tr key={b.id}>
                     <td>
@@ -450,11 +452,12 @@ function EquipmentBookings({ initialQ }: { initialQ: string }) {
                         <StatusPill kind="eqState" value={b.state} />
                         <StatusPill kind="eqFinance" value={b.finance} />
                         {isOverdue(b) && <span className="tag tag--bad">Overdue since {fmtDateShort(b.end)}</span>}
+                        {b.paymentReview && <span className="tag tag--bad">Payment in review · check PayMongo</span>}
                       </div>
                     </td>
                     <td className="t-actions">
                       <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
-                        {(b.state === 'pending_payment' || b.state === 'payment_review' || b.finance === 'refund_due' || b.finance === 'partially_refunded') && (
+                        {(b.state === 'payment_review' || b.paymentReview || b.finance === 'refund_due' || b.finance === 'partially_refunded') && (
                           <button type="button" className="btn btn-secondary btn-sm" disabled={pending} onClick={() => refreshPayment(b)}>
                             <Icon name="refresh" /> Refresh payment
                           </button>

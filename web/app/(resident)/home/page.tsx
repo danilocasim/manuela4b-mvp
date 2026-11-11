@@ -7,7 +7,7 @@ import { ReceiptDialog, type ReceiptSource } from '@/components/receipt';
 import { LedgerLegend, MonthLedger } from '@/components/tiles';
 import { Empty, MethodBadge, PageHead, StatusPill } from '@/components/ui';
 import { CUR, TODAY } from '@/lib/dates';
-import { addressOf, eqItemsLabel, facility, me, resPay, standing } from '@/lib/domain';
+import { addressOf, eqItemsLabel, facility, me, standing } from '@/lib/domain';
 import { METHOD_LABEL, fmtDateShort, fmtDayLong, fmtPeriod, fmtPeriodLong, fmtRelative, fmtTimeRange, peso } from '@/lib/format';
 import { useData } from '@/lib/data/provider';
 
@@ -18,7 +18,7 @@ export default function ResidentHome() {
   const h = me(db);
   const s = useMemo(() => standing(db, h), [db, h]);
   const bookings = db.reservations.filter((r) => r.homeownerId === h.id && r.date >= TODAY && r.status !== 'rejected').sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
-  const eq = db.eqBookings.filter((b) => b.homeownerId === h.id && ['pending_payment', 'confirmed', 'checked_out', 'cancel_requested', 'payment_review'].includes(b.state));
+  const eq = db.eqBookings.filter((b) => b.homeownerId === h.id && ['confirmed', 'checked_out', 'cancel_requested', 'payment_review'].includes(b.state));
   const pays = db.payments.filter((p) => p.homeownerId === h.id && p.status === 'paid' && !p.residentArchived).sort((a, b) => (b.paidAt! + b.time).localeCompare(a.paidAt! + a.time)).slice(0, 3);
   const news = db.announcements.filter((a) => !a.archived).sort((a, b) => b.postedAt.localeCompare(a.postedAt)).slice(0, 3);
   const fb = db.feedback.filter((f) => f.homeownerId === h.id && !f.residentArchived).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 2);
@@ -81,7 +81,7 @@ export default function ResidentHome() {
                     </small>
                   </span>
                   <span className="li-end">
-                    {r.status === 'pending' && resPay(r) === 'unpaid' ? <span className="pill pill--warn">Pay to confirm</span> : <StatusPill kind="res" value={r.status} />}
+                    <StatusPill kind="res" value={r.status} />
                   </span>
                 </li>
               ))}

@@ -125,14 +125,16 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-  [*] --> pending_unpaid: create_reservation (does not hold slot)
+  [*] --> pending_unpaid: create_reservation (does not hold slot, not listed anywhere)
   pending_unpaid --> approved_paid: settled + slot free
   pending_unpaid --> pending_paid_conflict: settled + slot taken
-  pending_unpaid --> rejected: officer rejects
+  pending_unpaid --> [*]: never paid → deleted by expire-holds (D28)
   pending_paid_conflict --> approved_paid: officer approves after the slot frees
   pending_paid_conflict --> rejected: officer rejects (manual refund)
   approved_paid --> rejected: officer rejects (manual refund)
 ```
+
+**D28: a booking exists once it is paid.** `pending_unpaid` (and the equipment `pending_payment` and expired `cancelled`/`unpaid` states below) are unfinished checkouts: the app lists them nowhere (officer lists and counts, resident lists, home, activity, notifications, reports). An equipment checkout in progress still holds its units until it expires (`Db.eqHolds`). Exception: if the attempt went to `review` (PayMongo reported a payment that didn't match), the booking stays visible with a "Payment in review" tag.
 
 ### 5.4 Equipment booking (state × finance, HANDOFF §4.1)
 
@@ -142,7 +144,7 @@ stateDiagram-v2
   [*] --> pending_payment_unpaid: total > 0
   pending_payment_unpaid --> confirmed_paid: settled + stock ok
   pending_payment_unpaid --> payment_review_paid: settled + stock gone
-  pending_payment_unpaid --> cancelled_unpaid: resident cancels / hold expired
+  pending_payment_unpaid --> cancelled_unpaid: hold expired (not listed; deleted by expire-holds, D28)
   confirmed_free --> checked_out_free: pickup (within dates)
   confirmed_paid --> checked_out_paid: pickup (within dates)
   confirmed_free --> cancelled_free: cancel before pickup
@@ -162,7 +164,7 @@ Overdue `checked_out` bookings keep holding units past `end_date` until they are
 | Job | Every | Does |
 | --- | --- | --- |
 | `reconcile-payments` | 10 min | For attempts with status `created` that are older than 5 min and not checked in the last 5 min: re-fetch the checkout. Paid → settle. Expired, or unpaid after 60 min → `expired`. Records `last_checked_at`. Returns JSON `{checked, settled, expired, review}`. |
-| `expire-holds` | 15 min | `expire_stale_attempts('60 minutes')`: `pending_payment` equipment bookings whose attempt expired → `cancelled`/`unpaid` (stock released). Unpaid reservation requests are left alone, because they never hold a slot. |
+| `expire-holds` | 15 min | `expire_stale_attempts('60 minutes')`: `pending_payment` equipment bookings whose attempt expired → `cancelled`/`unpaid` (stock released). Then (D28) every unfinished checkout older than 2 hours with no `created`/`paid`/`review` attempt (`unfinished_checkouts(120)`): its PayMongo checkouts are expired (so they can't be paid later) and re-read; if a payment did arrive it is settled, otherwise `delete_unfinished_checkout` removes the row. Returns `{attempts_expired, bookings_released, unfinished: {removed, settled, kept, errors}}`. |
 
 Both jobs are idempotent and safe to run concurrently (they lock with `for update skip locked`).
 

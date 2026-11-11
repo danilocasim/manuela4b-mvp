@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { env } from '@/lib/env';
-import { reconcileAttempt } from '@/lib/payments/settle';
+import { reconcileAttempt, removeUnfinishedCheckouts } from '@/lib/payments/settle';
 import { adminClient } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
@@ -55,8 +55,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ job: string }>
   if (job === 'expire-holds') {
     const { data, error } = await db.rpc('expire_stale_attempts', { p_minutes: 60 });
     if (error) return Response.json({ error: error.message }, { status: 500 });
-    console.log('[jobs] expire-holds', JSON.stringify(data));
-    return Response.json(data);
+    // Unpaid bookings older than two hours are unfinished checkouts (D28): close them at PayMongo, then delete.
+    const unfinished = await removeUnfinishedCheckouts(120);
+    const result = { ...(data as Record<string, unknown>), unfinished };
+    console.log('[jobs] expire-holds', JSON.stringify(result));
+    return Response.json(result);
   }
 
   return Response.json({ error: 'unknown_job' }, { status: 404 });

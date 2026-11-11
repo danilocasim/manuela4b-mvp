@@ -88,6 +88,8 @@ export interface Reservation {
   createdAt: string;
   /** Manila YYYY-MM-DDTHH:MM the request was made. */
   requestedAt?: string;
+  /** Unpaid, but PayMongo reported a payment that didn't match (attempt in review): an officer must check it. */
+  paymentReview?: boolean;
   purpose: string;
 }
 
@@ -139,6 +141,8 @@ export interface EqBooking {
   createdAt: string;
   /** Manila YYYY-MM-DDTHH:MM the booking was made. */
   requestedAt?: string;
+  /** Unpaid, but PayMongo reported a payment that didn't match (attempt in review): an officer must check it. */
+  paymentReview?: boolean;
   checkoutRef: string;
 }
 
@@ -215,6 +219,8 @@ export interface Db {
   reservations: Reservation[];
   equipment: Equipment[];
   eqBookings: EqBooking[];
+  /** Unpaid equipment checkouts in progress (D28): never listed, but their units are held until the checkout expires. */
+  eqHolds: EqBooking[];
   announcements: Announcement[];
   feedback: Feedback[];
   activity: Activity[];

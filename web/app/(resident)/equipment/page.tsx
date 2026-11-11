@@ -182,7 +182,7 @@ export default function BorrowEquipment() {
         ) : (
           <ul className="list">
             {pg.items.map((b) => {
-              const beforePickup = ['pending_payment', 'confirmed'].includes(b.state);
+              const beforePickup = b.state === 'confirmed';
               return (
                 <li key={b.id} className="list-item" style={{ flexWrap: 'wrap' }}>
                   <span className="li-icon li-icon--info">
@@ -200,13 +200,9 @@ export default function BorrowEquipment() {
                     <StatusPill kind="eqState" value={b.state} />
                     {b.total > 0 && <StatusPill kind="eqFinance" value={b.finance} />}
                     {isOverdue(b) && <span className="tag tag--bad">Overdue</span>}
-                    {b.state === 'pending_payment' && (
-                      <button type="button" className="btn btn-primary btn-sm" onClick={() => pay.start({ purpose: 'equipment', bookingId: b.id, amount: b.total, method })}>
-                        Pay {peso(b.total)}
-                      </button>
-                    )}
-                    {(b.state === 'pending_payment' || b.state === 'payment_review') && (
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => (router.refresh(), toast(b.state === 'payment_review' ? 'An officer is reviewing this payment' : 'Still waiting for PayMongo — the checkout is open', { tone: 'warn' }))}>
+                    {b.paymentReview && <span className="tag tag--bad">Payment being checked</span>}
+                    {b.state === 'payment_review' && (
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => (router.refresh(), toast('An officer is reviewing this payment', { tone: 'warn' }))}>
                         <Icon name="refresh" /> Refresh
                       </button>
                     )}
