@@ -6,6 +6,7 @@ import { AuthFrame } from '@/components/auth-frame';
 import { Icon } from '@/components/icons';
 import { Field, Notice, PasswordInput } from '@/components/ui';
 import { register } from '@/lib/actions/auth';
+import { REGISTER_COPY as T, REGISTER_FIELD_NAME } from '@/lib/register-copy';
 import { STREETS } from '@/lib/types';
 
 const TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -28,37 +29,43 @@ export default function Register() {
   const [f, setF] = useState({ name: '', username: '', email: '', contact: '', street: '', house: '', password: '', confirm: '', terms: false });
   const [files, setFiles] = useState<{ front?: Upload; back?: Upload }>({});
   const [errors, setErrors] = useState<Errors>({});
-  const set = (k: keyof typeof f) => (v: string | boolean) => setF((s) => ({ ...s, [k]: v }));
+  // Editing a field clears its message and the banner, so only open problems stay red.
+  const set = (k: keyof typeof f) => (v: string | boolean) => {
+    setF((s) => ({ ...s, [k]: v }));
+    setErrors((e) => (e[k as keyof Errors] ? { ...e, [k]: undefined } : e));
+    setFormError(null);
+  };
 
   const pickFile = (side: 'front' | 'back', file: File | undefined) => {
     if (files[side]) URL.revokeObjectURL(files[side]!.url);
     setFiles((s) => ({ ...s, [side]: file ? { file, url: URL.createObjectURL(file) } : undefined }));
     setErrors((e) => ({ ...e, [side]: undefined }));
+    setFormError(null);
   };
 
   const validate = (s: number): Errors => {
     const e: Errors = {};
     if (s === 0) {
-      if (f.name.trim().split(/\s+/).length < 2) e.name = 'Enter your first and last name.';
-      if (!/^[a-z0-9._]{4,20}$/i.test(f.username)) e.username = 'Use 4–20 letters, numbers, dots or underscores.';
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) e.email = 'Enter a valid email address.';
-      if (!/^(09|\+639)\d{9}$/.test(f.contact.replace(/[\s-]/g, ''))) e.contact = 'Enter a PH mobile number, e.g. 0917 123 4567.';
+      if (f.name.trim().split(/\s+/).length < 2) e.name = T.name;
+      if (!/^[a-z0-9._]{4,20}$/i.test(f.username)) e.username = T.username;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) e.email = T.email;
+      if (!/^(09|\+639)\d{9}$/.test(f.contact.replace(/[\s-]/g, ''))) e.contact = T.contact;
     }
     if (s === 1) {
-      if (!f.street) e.street = 'Choose your street.';
-      if (!/^\d{1,4}[A-Za-z]?$/.test(f.house.trim())) e.house = 'Enter your house number.';
+      if (!f.street) e.street = T.street;
+      if (!/^\d{1,4}[A-Za-z]?$/.test(f.house.trim())) e.house = T.house;
       for (const side of ['front', 'back'] as const) {
         const u = files[side];
-        if (!u) e[side] = `Upload the ${side} of your ID.`;
-        else if (!TYPES.includes(u.file.type)) e[side] = 'Use a JPG, PNG or WEBP image.';
-        else if (u.file.size > 5 * MB) e[side] = 'Each image must be 5 MB or smaller.';
+        if (!u) e[side] = T.idMissing(side);
+        else if (!TYPES.includes(u.file.type)) e[side] = T.idType;
+        else if (u.file.size > 5 * MB) e[side] = T.idSize;
       }
-      if (!e.front && !e.back && files.front!.file.size + files.back!.file.size > 8 * MB) e.back = 'Both images together must be 8 MB or smaller.';
+      if (!e.front && !e.back && files.front!.file.size + files.back!.file.size > 8 * MB) e.back = T.idTotal;
     }
     if (s === 2) {
-      if (f.password.length < 8) e.password = 'Use at least 8 characters.';
-      if (f.confirm !== f.password) e.confirm = "Passwords don't match.";
-      if (!f.terms) e.terms = 'Please agree to the terms to continue.';
+      if (f.password.length < 8) e.password = T.password;
+      if (f.confirm !== f.password) e.confirm = T.confirm;
+      if (!f.terms) e.terms = T.terms;
     }
     return e;
   };
@@ -85,8 +92,11 @@ export default function Register() {
       const r = await register(form);
       if (r.ok) return setDone(r.data.confirmed ? 'confirmed' : 'link_sent');
       if (r.field && r.field in STEP_OF) {
+        // Send the applicant to the step with the problem and say what to change there.
         setStep(STEP_OF[r.field]);
         setErrors({ [r.field]: r.error });
+        setFormError(`Your application was not sent yet. Please change your ${REGISTER_FIELD_NAME[r.field]} below, then ${STEP_OF[r.field] === 2 ? 'submit again' : 'continue'}.`);
+        requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
       } else setFormError(r.error);
     } catch {
       setFormError("We couldn't reach the server. Check your connection and try again.");

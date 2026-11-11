@@ -5,7 +5,7 @@ export const ok = <T,>(data: T): ActionResult<T> => ({ ok: true, data });
 export const fail = (error: string, code?: string, field?: string): ActionResult<never> => ({ ok: false, error, code, field });
 
 /** Postgres function error codes (P0001 messages) → resident/officer copy. */
-export const COPY: Record<string, string> = {
+const COPY: Record<string, string> = {
   forbidden: "You don't have access to do that.",
   not_active_resident: 'Only active residents can do that.',
   not_found: "That record doesn't exist anymore. Refresh the page.",
@@ -54,7 +54,7 @@ export const COPY: Record<string, string> = {
   step_up_required: 'Confirm the email code first.',
   duplicate_name_address: 'A homeowner with this name already exists at this address.',
   duplicate_email: 'This email belongs to another homeowner.',
-  phone_taken: 'This mobile number is already used by another account (it can be used to sign in). Use a different number, or sign in to that account.',
+  phone_taken: 'This mobile number already has an account. Use a different number.',
 };
 
 export function dbError(err: { message?: string; code?: string } | null | undefined): ActionResult<never> {

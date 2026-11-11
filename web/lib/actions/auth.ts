@@ -8,7 +8,8 @@ import { getSession } from '@/lib/session';
 import { adminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { STREETS, type Role, type Street } from '@/lib/types';
-import { COPY, fail, ok, type ActionResult } from './result';
+import { REGISTER_COPY } from '@/lib/register-copy';
+import { fail, ok, type ActionResult } from './result';
 
 /** PH mobile → +639XXXXXXXXX, the same rule as public.normalize_ph_mobile(). */
 function phE164(v: string): string | null {
@@ -112,20 +113,21 @@ export async function register(form: FormData): Promise<ActionResult<{ email: st
   const password = String(form.get('password') ?? '');
   const front = form.get('front');
   const back = form.get('back');
-  if (parts.length < 2) return fail('Enter your first and last name.', 'invalid', 'name');
-  if (!/^[a-z0-9._]{4,20}$/.test(username)) return fail('Use 4–20 letters, numbers, dots or underscores.', 'invalid', 'username');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail('Enter a valid email address.', 'invalid', 'email');
-  if (!/^(09|\+639)\d{9}$/.test(contact.replace(/[\s-]/g, ''))) return fail('Enter a PH mobile number, e.g. 0917 123 4567.', 'invalid', 'contact');
-  if (!(STREETS as readonly string[]).includes(street)) return fail('Choose your street.', 'invalid', 'street');
-  if (!/^\d{1,4}[A-Za-z]?$/.test(house)) return fail('Enter your house number.', 'invalid', 'house');
-  if (password.length < 8) return fail('Use at least 8 characters.', 'invalid', 'password');
-  if (form.get('terms') !== 'on') return fail('Please agree to the terms to continue.', 'invalid', 'terms');
-  for (const [f, label] of [[front, 'front'], [back, 'back']] as const) {
-    if (!(f instanceof File) || f.size === 0) return fail(`Upload the ${label} of your ID.`, 'invalid', label);
-    if (!ID_TYPES.includes(f.type)) return fail('Use a JPG, PNG or WEBP image.', 'invalid', label);
-    if (f.size > MAX_ID) return fail('Each image must be 5 MB or smaller.', 'invalid', label);
+  const T = REGISTER_COPY;
+  if (parts.length < 2) return fail(T.name, 'invalid', 'name');
+  if (!/^[a-z0-9._]{4,20}$/.test(username)) return fail(T.username, 'invalid', 'username');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(T.email, 'invalid', 'email');
+  if (!/^(09|\+639)\d{9}$/.test(contact.replace(/[\s-]/g, ''))) return fail(T.contact, 'invalid', 'contact');
+  if (!(STREETS as readonly string[]).includes(street)) return fail(T.street, 'invalid', 'street');
+  if (!/^\d{1,4}[A-Za-z]?$/.test(house)) return fail(T.house, 'invalid', 'house');
+  if (password.length < 8) return fail(T.password, 'invalid', 'password');
+  if (form.get('terms') !== 'on') return fail(T.terms, 'invalid', 'terms');
+  for (const [f, side] of [[front, 'front'], [back, 'back']] as const) {
+    if (!(f instanceof File) || f.size === 0) return fail(T.idMissing(side), 'invalid', side);
+    if (!ID_TYPES.includes(f.type)) return fail(T.idType, 'invalid', side);
+    if (f.size > MAX_ID) return fail(T.idSize, 'invalid', side);
   }
-  if ((front as File).size + (back as File).size > 8 * 1024 * 1024) return fail('Both images together must be 8 MB or smaller.', 'invalid', 'back');
+  if ((front as File).size + (back as File).size > 8 * 1024 * 1024) return fail(T.idTotal, 'invalid', 'back');
 
   const db = adminClient();
   const phone = phE164(contact)!; // the format was validated above
@@ -139,11 +141,11 @@ export async function register(form: FormData): Promise<ActionResult<{ email: st
     db.from('profiles').select('id').eq('phone_e164', phone).maybeSingle(),
     db.from('homeowners').select('first_name, last_name').eq('street', street as Street).eq('house', house),
   ]);
-  if (taken) return fail('That username is taken. Try another.', 'taken', 'username');
-  if (emailUsed) return fail('An account with this email already exists. Sign in or reset your password.', 'taken', 'email');
-  if (phoneUsed) return fail(COPY.phone_taken, 'taken', 'contact');
+  if (taken) return fail(T.usernameTaken(username), 'taken', 'username');
+  if (emailUsed) return fail(T.emailTaken, 'taken', 'email');
+  if (phoneUsed) return fail(T.phoneTaken, 'taken', 'contact');
   if (sameAddress?.some((h) => `${h.first_name} ${h.last_name}`.toLowerCase() === name.toLowerCase()))
-    return fail(`${name} at ${house} ${street} St. is already on the homeowner roster. Contact the HOA office to get portal access for that record.`, 'taken', 'name');
+    return fail(T.onRoster(name, `${house} ${street} St.`), 'taken', 'name');
 
   const sb = await createClient();
   const { data, error } = await sb.auth.signUp({
@@ -156,24 +158,23 @@ export async function register(form: FormData): Promise<ActionResult<{ email: st
   });
   if (error || !data.user) {
     console.error('[register] signUp failed', error?.code, error?.message);
-    if (error?.code === 'weak_password') return fail('Choose a stronger password.', 'weak', 'password');
+    if (error?.code === 'weak_password') return fail(T.weakPassword, 'weak', 'password');
     if (error?.code === 'user_already_exists' || error?.code === 'email_exists' || /already registered/i.test(error?.message ?? ''))
-      return fail('An account with this email already exists. Sign in or reset your password.', 'taken', 'email');
-    if (error?.code === 'email_address_invalid') return fail("This email address can't be used. Enter a different one.", 'invalid', 'email');
-    if (error?.code === 'over_email_send_rate_limit' || error?.status === 429) return fail('Too many sign-up emails right now. Try again in a few minutes.', 'rate_limited');
+      return fail(T.emailTaken, 'taken', 'email');
+    if (error?.code === 'email_address_invalid') return fail(T.emailRejected, 'invalid', 'email');
+    if (error?.code === 'over_email_send_rate_limit' || error?.status === 429) return fail(T.rateLimited, 'rate_limited');
     // GoTrue rolls the signup back when the confirmation email can't be sent.
-    if (/sending confirmation email/i.test(error?.message ?? '')) return fail("We couldn't send the confirmation email to this address, so the account wasn't created. Try again later or contact the HOA office.", 'email_failed');
+    if (/sending confirmation email/i.test(error?.message ?? '')) return fail(T.emailFailed, 'email_failed', 'email');
     // A unique value taken between the checks above and the insert.
-    if (/database error saving new user/i.test(error?.message ?? ''))
-      return fail('Your username, email or mobile number was just used by another account. Check them on step 1 and try again.', 'signup_conflict');
-    return fail("We couldn't create the account right now. Try again in a few minutes; if it keeps failing, contact the HOA office.", 'signup_failed');
+    if (/database error saving new user/i.test(error?.message ?? '')) return fail(T.justTaken, 'signup_conflict');
+    return fail(T.generic, 'signup_failed');
   }
-  if (!data.user.identities?.length) return fail('An account with this email already exists. Sign in or reset your password.', 'taken', 'email');
+  if (!data.user.identities?.length) return fail(T.emailTaken, 'taken', 'email');
   const uid = data.user.id;
   // GoTrue hands back an existing, unconfirmed user instead of creating one (no trigger, no homeowner).
   // That account isn't ours to roll back, so never delete it here.
   const { data: created } = await db.from('profiles').select('homeowner_id').eq('id', uid).maybeSingle();
-  if (!created?.homeowner_id) return fail('An account with this email already exists. Sign in or reset your password.', 'taken', 'email');
+  if (!created?.homeowner_id) return fail(T.emailTaken, 'taken', 'email');
   const hid = created.homeowner_id;
   try {
     const store = db.storage.from('id-documents');
@@ -190,7 +191,7 @@ export async function register(form: FormData): Promise<ActionResult<{ email: st
     await db.storage.from('id-documents').remove([`${uid}/front.jpg`, `${uid}/front.png`, `${uid}/front.webp`, `${uid}/back.jpg`, `${uid}/back.png`, `${uid}/back.webp`]);
     await db.auth.admin.deleteUser(uid);
     await db.from('homeowners').delete().eq('id', hid);
-    return fail("We couldn't upload your ID. Check the images and try again.", 'upload_failed');
+    return fail(T.uploadFailed, 'upload_failed', 'front');
   }
   // With auto-confirm on (staging until a sending domain exists, D24) GoTrue signs the user in right away.
   return ok({ email, confirmed: !!data.session });
