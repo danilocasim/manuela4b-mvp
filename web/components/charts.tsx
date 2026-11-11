@@ -34,30 +34,37 @@ type Place = 'start' | 'end' | 'center';
 
 /**
  * Which x-axis labels to draw and how to anchor them, so none touch or hang outside the plot.
- * Candidates are every `step`-th point counted back from the newest, so the latest period is always named;
- * the step is the smallest that fits the widest label (at least `minEvery`, rounded up to `snap`, e.g. 7 = weekly
- * ticks for days). Placed right to left: a label that would overflow an edge is anchored to it, and one that
- * would then touch the label to its right is dropped. `slack` is how far an anchored label may sit from its
- * point (half a bar column; 0 for a line chart).
+ * Labels sit every `step`-th point counted back from the newest, so the latest period is always named and the
+ * spacing stays even. The step starts at the smallest that fits the widest label (at least `minEvery`, rounded up
+ * to `snap`, e.g. 7 = weekly ticks for days). A label that would overflow an edge is anchored to it; if that makes
+ * it touch a neighbour, the step grows. Only the oldest label may be dropped (it is usually a partial period).
+ * `slack` is how far an anchored label may sit from its point (half a bar column; 0 for a line chart).
  */
 function placeLabels(labels: string[], centers: number[], plotWidth: number, sizePx: number, font: string, opts: { minEvery: number; snap?: number; slack: number }) {
   const widths = labels.map((l) => textPx(l, sizePx, font));
   const n = labels.length;
+  const snap = opts.snap ?? 1;
   const pitch = n > 1 ? plotWidth / (n - (opts.slack ? 0 : 1)) : plotWidth;
-  let step = Math.max(opts.minEvery, Math.ceil((Math.max(0, ...widths) + LABEL_GAP_PX) / Math.max(pitch, 1)));
-  if (step > 1 && (opts.snap ?? 1) > 1) step = Math.ceil(step / opts.snap!) * opts.snap!;
-  const out = new Map<number, Place>();
-  let limit = Infinity;
-  for (let i = n - 1; i >= 0; i -= step) {
-    const w = widths[i];
-    const c = centers[i];
-    const place: Place = c + w / 2 > plotWidth ? 'end' : c - w / 2 < 0 ? 'start' : 'center';
-    const left = place === 'end' ? c + opts.slack - w : place === 'start' ? c - opts.slack : c - w / 2;
-    if (left + w + LABEL_GAP_PX > limit) continue;
-    out.set(i, place);
-    limit = left;
+  let step = Math.max(1, opts.minEvery, Math.ceil((Math.max(0, ...widths) + LABEL_GAP_PX) / Math.max(pitch, 1)));
+  if (step > 1 && snap > 1) step = Math.ceil(step / snap) * snap;
+  for (; ; step += step > 1 && snap > 1 ? snap : 1) {
+    const out = new Map<number, Place>();
+    let limit = Infinity;
+    let clash = false;
+    for (let i = n - 1; i >= 0; i -= step) {
+      const w = widths[i];
+      const c = centers[i];
+      const place: Place = c + w / 2 > plotWidth ? 'end' : c - w / 2 < 0 ? 'start' : 'center';
+      const left = place === 'end' ? c + opts.slack - w : place === 'start' ? c - opts.slack : c - w / 2;
+      if (left + w + LABEL_GAP_PX > limit) {
+        if (i - step >= 0) clash = true;
+        continue;
+      }
+      out.set(i, place);
+      limit = left;
+    }
+    if (!clash || step >= n) return out;
   }
-  return out;
 }
 
 /** Round an axis maximum up to 1/2/2.5/5 × 10ⁿ. */
