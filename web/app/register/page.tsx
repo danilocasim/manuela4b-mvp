@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { AuthFrame } from '@/components/auth-frame';
 import { Icon } from '@/components/icons';
 import { Field, Notice, PasswordInput } from '@/components/ui';
@@ -29,6 +29,11 @@ export default function Register() {
   const [f, setF] = useState({ name: '', username: '', email: '', contact: '', street: '', house: '', password: '', confirm: '', terms: false });
   const [files, setFiles] = useState<{ front?: Upload; back?: Upload }>({});
   const [errors, setErrors] = useState<Errors>({});
+  // Bumped whenever new errors are shown; the effect runs after render, when the field exists and is marked invalid.
+  const [focusTick, setFocusTick] = useState(0);
+  useEffect(() => {
+    if (focusTick) document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [focusTick]);
   // Editing a field clears its message and the banner, so only open problems stay red.
   const set = (k: keyof typeof f) => (v: string | boolean) => {
     setF((s) => ({ ...s, [k]: v }));
@@ -78,7 +83,7 @@ export default function Register() {
     setErrors(e);
     setFormError(null);
     if (Object.keys(e).length) {
-      document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      setFocusTick((n) => n + 1);
       return;
     }
     if (step < 2) return setStep(step + 1);
@@ -96,7 +101,7 @@ export default function Register() {
         setStep(STEP_OF[r.field]);
         setErrors({ [r.field]: r.error });
         setFormError(`Your application was not sent yet. Please change your ${REGISTER_FIELD_NAME[r.field]} below, then ${STEP_OF[r.field] === 2 ? 'submit again' : 'continue'}.`);
-        requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+        setFocusTick((n) => n + 1);
       } else setFormError(r.error);
     } catch {
       setFormError("We couldn't reach the server. Check your connection and try again.");
