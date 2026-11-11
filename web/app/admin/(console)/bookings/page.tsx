@@ -375,6 +375,11 @@ function EquipmentBookings({ initialQ }: { initialQ: string }) {
     const r = await run(() => refreshEquipmentPayment(b.id));
     if (r) toast(r.message, { tone: r.tone === 'warn' ? 'warn' : undefined });
   };
+  // Pick-up is only allowed on the booking dates (equipment_transition: outside_dates), because the units are reserved for those days.
+  const pickupBlocked = (b: EqBooking) =>
+    TODAY < b.start
+      ? `${b.ref} can't be picked up yet. Pick-up opens on ${fmtDate(b.start)}, the first day of the booking.`
+      : `${b.ref} can't be picked up anymore: its dates (${fmtDateShort(b.start)} – ${fmtDateShort(b.end)}) have passed. Cancel it to free the units.`;
   const sel = db.eqBookings.find((b) => b.id === detail);
 
   return (
@@ -455,7 +460,15 @@ function EquipmentBookings({ initialQ }: { initialQ: string }) {
                           </button>
                         )}
                         {b.state === 'confirmed' && (
-                          <button type="button" className="btn btn-secondary btn-sm" disabled={!canPickup || pending} title={canPickup ? undefined : `Pick-up opens ${fmtDate(b.start)}`} onClick={() => transition(b, 'pickup', `${b.ref}: all items picked up`)}>
+                          // Not `disabled`: a disabled button ignores taps, so phones got no explanation at all.
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            aria-disabled={!canPickup || undefined}
+                            disabled={pending}
+                            title={canPickup ? undefined : pickupBlocked(b)}
+                            onClick={() => (canPickup ? transition(b, 'pickup', `${b.ref}: all items picked up`) : toast(pickupBlocked(b), { tone: 'warn' }))}
+                          >
                             <Icon name="handoff" /> Record pick-up
                           </button>
                         )}

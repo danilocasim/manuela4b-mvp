@@ -35,7 +35,7 @@ const COPY: Record<string, string> = {
   invalid_qty: 'Choose a quantity of 1 or more.',
   not_enough_stock: 'Not enough units are free for those dates anymore. Adjust the quantities.',
   invalid_state: 'That booking changed in the meantime. Refresh and try again.',
-  outside_dates: 'Pick-up is only possible within the booking dates.',
+  outside_dates: 'Pick-up can only be recorded on the booking dates. Check the dates, then try again.',
   invalid_action: 'That action is not available.',
   invalid_name: 'Enter a name.',
   invalid_stock: 'Whole number, 0 or more.',
