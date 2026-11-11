@@ -2276,8 +2276,11 @@ a.tile:focus-visible {
 .bars--dense .bars-stack--group {
   gap: 1px;
 }
-/* Phones have no hover: tapping a bar focuses it, so show its value then. */
+/* Phones have no hover: tapping a bar focuses it, so show its value then, and ignore the "sticky" hover a tap leaves. */
 @media (hover: none) {
+  .bars-col:hover:not(:focus) .bars-tip {
+    opacity: 0;
+  }
   .bars-col:focus .bars-tip {
     opacity: 1;
   }
