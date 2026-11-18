@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useToast } from '@/components/toast';
 import { setClock } from '@/lib/dates';
 import type { ActionResult } from '@/lib/actions/result';
@@ -44,9 +44,12 @@ export function useData(): DataCtx {
  */
 export function useAction() {
   const toast = useToast();
+  const running = useRef(false);
   const [pending, setPending] = useState(false);
   const run = useCallback(
     async <T,>(fn: () => Promise<ActionResult<T>>, success?: string | ((data: T) => string)): Promise<T | null> => {
+      if (running.current) return null;
+      running.current = true;
       setPending(true);
       try {
         const r = await fn();
@@ -60,6 +63,7 @@ export function useAction() {
         toast('Something went wrong. Check your connection and try again.', { tone: 'bad' });
         return null;
       } finally {
+        running.current = false;
         setPending(false);
       }
     },

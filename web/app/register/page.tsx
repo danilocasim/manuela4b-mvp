@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AuthFrame } from '@/components/auth-frame';
 import { Icon } from '@/components/icons';
+import { ActionButton } from '@/components/progress';
 import { Field, Notice, PasswordInput } from '@/components/ui';
 import { register } from '@/lib/actions/auth';
 import { REGISTER_COPY as T, REGISTER_FIELD_NAME } from '@/lib/register-copy';
@@ -23,6 +24,7 @@ type Errors = Partial<Record<'name' | 'username' | 'email' | 'contact' | 'street
 /** C02 / C03 — resident application with front/back ID, reviewed by an officer. */
 export default function Register() {
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [step, setStep] = useState(0);
   const [done, setDone] = useState<false | 'confirmed' | 'link_sent'>(false);
@@ -79,6 +81,7 @@ export default function Register() {
 
   const next = async (ev: FormEvent) => {
     ev.preventDefault();
+    if (submitting.current) return;
     const e = validate(step);
     setErrors(e);
     setFormError(null);
@@ -92,6 +95,7 @@ export default function Register() {
     form.set('terms', f.terms ? 'on' : '');
     form.set('front', files.front!.file);
     form.set('back', files.back!.file);
+    submitting.current = true;
     setBusy(true);
     try {
       const r = await register(form);
@@ -106,6 +110,7 @@ export default function Register() {
     } catch {
       setFormError("We couldn't reach the server. Check your connection and try again.");
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
@@ -283,15 +288,15 @@ export default function Register() {
         )}
         <div className="row row-between mt-8">
           {step > 0 ? (
-            <button type="button" className="btn btn-ghost" onClick={() => setStep(step - 1)}>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setStep(step - 1)}>
               <Icon name="arrowLeft" /> Back
             </button>
           ) : (
             <span />
           )}
-          <button type="submit" className="btn btn-primary btn-lg" disabled={busy} aria-busy={busy}>
-            {busy ? 'Submitting…' : step < 2 ? 'Continue' : 'Submit application'} <Icon name="arrowRight" />
-          </button>
+          <ActionButton type="submit" className="btn btn-primary btn-lg" pendingLabel={busy ? 'Sending your application…' : undefined}>
+            {step < 2 ? 'Continue' : 'Submit application'} <Icon name="arrowRight" />
+          </ActionButton>
         </div>
       </form>
     </AuthFrame>

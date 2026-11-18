@@ -9,6 +9,7 @@ import { useAction, useData } from '@/lib/data/provider';
 import { STREETS, type Method } from '@/lib/types';
 import { Dialog } from './dialog';
 import { Icon } from './icons';
+import { ActionButton } from './progress';
 import { Field, Notice, Segmented } from './ui';
 
 /** Postgres error codes that belong to one field of the record-payment form. */
@@ -69,9 +70,9 @@ export function RecordPaymentDialog({ homeownerId, onClose, onRecorded }: { home
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" form="record-pay" className="btn btn-primary" disabled={!sel || !open.length || pending}>
+          <ActionButton type="submit" form="record-pay" className="btn btn-primary" disabled={!sel || !open.length} pendingLabel={pending ? 'Recording payment…' : undefined}>
             <Icon name="receipt" /> Record {bill ? peso(bill.remaining) : 'payment'}
-          </button>
+          </ActionButton>
         </>
       }
     >
@@ -225,9 +226,9 @@ export function EditPaymentDialog({ paymentId, onClose }: { paymentId: number; o
             <button type="button" className="btn btn-secondary" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" form="edit-pay" className="btn btn-primary" disabled={!changes.length || pending}>
+            <ActionButton type="submit" form="edit-pay" className="btn btn-primary" disabled={!changes.length} pendingLabel={pending ? 'Saving changes…' : undefined}>
               Save {changes.length ? `${changes.length} ${changes.length === 1 ? 'change' : 'changes'}` : ''}
-            </button>
+            </ActionButton>
           </>
         )
       }
@@ -307,9 +308,9 @@ export function ReminderDialog({ homeownerId, onClose }: { homeownerId: number; 
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="btn btn-primary" onClick={send} disabled={(!s.open.length && !pendingRow) || pending}>
+          <ActionButton className="btn btn-primary" onClick={send} disabled={!s.open.length && !pendingRow} pendingLabel={pending ? 'Sending reminder…' : undefined}>
             <Icon name="send" /> Send email
-          </button>
+          </ActionButton>
         </>
       }
     >

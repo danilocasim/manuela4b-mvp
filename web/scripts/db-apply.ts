@@ -49,5 +49,7 @@ for (const f of files) {
 if (seed && !dry) {
   console.log('+ seed.sql');
   await sql(readFileSync(join(dir, '..', 'seed.sql'), 'utf8'));
+  console.log('+ demo-dues.sql');
+  await sql(readFileSync(join(dir, '..', 'demo-dues.sql'), 'utf8'));
 }
 console.log('done');

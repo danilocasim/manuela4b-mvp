@@ -29,6 +29,8 @@ RUN addgroup -S app -g 1001 && adduser -S app -u 1001 -G app
 COPY --from=build --chown=app:app /app/.next/standalone ./
 COPY --from=build --chown=app:app /app/.next/static ./.next/static
 COPY --from=build --chown=app:app /app/cluster.cjs ./cluster.cjs
+COPY --from=build --chown=app:app /app/scripts/seed-demo-dues.mjs ./scripts/seed-demo-dues.mjs
+COPY --from=build --chown=app:app /app/supabase/demo-dues.sql ./supabase/demo-dues.sql
 USER app
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

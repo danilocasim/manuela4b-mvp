@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { ConfirmDialog, Dialog } from '@/components/dialog';
 import { Icon } from '@/components/icons';
 import { usePayFlow } from '@/components/pay-flow';
+import { ActionButton } from '@/components/progress';
 import { useToast } from '@/components/toast';
 import { Empty, Field, Notice, PageHead, Pager, Segmented, StatusPill, paginate } from '@/components/ui';
 import { TODAY, addDays } from '@/lib/dates';
@@ -165,9 +166,9 @@ export default function BorrowEquipment() {
                 ]}
               />
             )}
-            <button type="button" className="btn btn-primary btn-lg btn-block" disabled={!lines.length || !!rangeError || !active || pending || pay.busy} onClick={book}>
+            <ActionButton className="btn btn-primary btn-lg btn-block" disabled={!lines.length || !!rangeError || !active} onClick={book} pendingLabel={pay.busy ? 'Preparing secure checkout…' : pending ? 'Preparing your booking…' : undefined}>
               {total === 0 && lines.length ? 'Book for free' : <><Icon name="lock" /> Book & pay</>}
-            </button>
+            </ActionButton>
             <p className="tiny muted">Unpaid requests hold units only while the checkout is open. Free items are confirmed right away.</p>
           </div>
         </aside>

@@ -33,7 +33,7 @@ Requirements: Node 22+, pnpm 9, Docker, Supabase CLI, Bun (for scripts).
 ```sh
 pnpm install
 supabase start -x vector,logflare,edge-runtime,realtime,supavisor,imgproxy,studio   # ports 564xx (see supabase/config.toml)
-supabase db reset          # migrations + seed (the prototype story: 75 active households, Maria owes Oct + Nov)
+supabase db reset          # fresh local stack only: migrations + demo fixtures
 pnpm dev -p 3100           # with the variables below in your shell or an untracked .env.local
 ```
 
@@ -69,6 +69,16 @@ Never commit values. In Coolify they live on the app (and shared variables of th
 | `bun scripts/create-admin.ts --email … --name … [--title …] [--invite]` | Creates or promotes an officer; `--invite` emails "Set your password". `--revoke` removes access. |
 | `DEMO_PASSWORD=… bun scripts/demo-accounts.ts` | Staging only: passwords for the seeded demo logins |
 | `RESEND_API_KEY=… bun scripts/mail-smoke.ts` | Sends one test email twice with the same idempotency key; passes when Resend returns the same email id |
+
+## Dues demo
+
+Use `mcsantos` on staging with the privately shared demo password. In **Dues & receipts**:
+
+1. Check the total left to pay and the monthly rows, including a late partial payment and an unpaid balance. The default demo puts ₱100 toward October 2026 and leaves ₱150 due. If October already has payment activity, the staging seed chooses the next eligible past-due month instead.
+2. Select **Show older receipts** to reach January–December 2025. Open **View receipt** to see the print / PDF option. `DEMO-DUES-PARTIAL` is marked sample-only on screen and in print.
+3. Archive and restore a receipt. It moves between lists without changing the balance. Late dues do not incur penalties; the portal has no late-fee policy.
+
+The local seed includes the sample automatically. On an already seeded staging database, run `node scripts/seed-demo-dues.mjs` **inside the staging web container** after deploying this code. It targets only the seeded resident, never overwrites payment history, and refuses to run outside the known staging backend in PayMongo test mode. Do not rerun the full seed on an existing database or seed production.
 
 ## Deployment (Coolify)
 

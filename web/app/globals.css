@@ -893,6 +893,66 @@ dialog.palette[open] {
 .btn-block {
   width: 100%;
 }
+.btn[aria-busy='true'] {
+  opacity: 1;
+  cursor: wait;
+}
+.progress-spinner {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  flex: none;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: progress-spin 0.8s linear infinite;
+}
+@keyframes progress-spin {
+  to { transform: rotate(1turn); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress-spinner { animation: none; }
+}
+.loading-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 100dvh;
+  padding: 24px;
+  color: var(--brand);
+  font-size: 18px;
+  font-weight: 650;
+}
+.dues-history-item {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.dues-history-item .li-main strong,
+.dues-history-item .li-main small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dues-history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.dues-month-item .dues-history-actions {
+  width: auto;
+  max-width: 100%;
+}
+.dues-month-item .li-main {
+  min-width: 9rem;
+}
+#receipts {
+  scroll-margin-top: 5rem;
+}
+.dues-action {
+  --bh: 44px;
+}
 .icon-btn {
   width: 40px;
   height: 40px;
@@ -2970,6 +3030,7 @@ dialog.drawer .modal-foot {
 /* ---------- receipt ---------- */
 .receipt-sheet {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
 .receipt {
@@ -3032,6 +3093,23 @@ dialog.drawer .modal-foot {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
+}
+@media screen and (max-width: 480px) {
+  .receipt-head {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .receipt-no {
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .receipt-amount {
+    flex-wrap: wrap;
+  }
+  .receipt-sign span {
+    min-width: 0;
+    flex: 1;
+  }
 }
 
 /* ---------- ID document ---------- */

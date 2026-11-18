@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Icon, type IconName } from '@/components/icons';
 import { usePayFlow } from '@/components/pay-flow';
+import { ActionButton } from '@/components/progress';
 import { ReceiptDialog } from '@/components/receipt';
 import { Empty, Field, Notice, PageHead, Segmented, StatusPill } from '@/components/ui';
 import { TODAY, addMonths, daysInMonth, nowHour, pad, toDate } from '@/lib/dates';
@@ -238,9 +239,9 @@ export default function Reserve() {
                 </div>
               </>
             )}
-            <button type="button" className="btn btn-primary btn-lg btn-block" disabled={!sel || pending || pay.busy} onClick={reserve}>
+            <ActionButton className="btn btn-primary btn-lg btn-block" disabled={!sel} onClick={reserve} pendingLabel={pay.busy ? 'Preparing secure checkout…' : pending ? 'Preparing your reservation…' : undefined}>
               <Icon name="lock" /> Reserve & pay
-            </button>
+            </ActionButton>
             <p className="tiny muted">Requests that aren&apos;t paid don&apos;t hold the slot. If someone else pays first, an officer contacts you.</p>
           </div>
         </aside>

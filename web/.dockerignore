@@ -4,8 +4,10 @@ node_modules
 !.env.example
 *.tsbuildinfo
 README.md
-# Not part of the runtime image (and gen-seed.ts imports ../prototype, outside the build context).
-scripts
-supabase
+# Keep local tooling out (gen-seed.ts imports the prototype outside this context).
+scripts/*
+!scripts/seed-demo-dues.mjs
+supabase/*
+!supabase/demo-dues.sql
 test
 vitest.config.mts

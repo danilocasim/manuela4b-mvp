@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { AuthFrame } from '@/components/auth-frame';
 import { Icon } from '@/components/icons';
 import { OtpInput, fmtCountdown, useCountdown } from '@/components/pay-flow';
+import { ActionButton } from '@/components/progress';
 import { Field, PasswordInput } from '@/components/ui';
 import { requestPasswordReset, setNewPassword, verifyResetCode } from '@/lib/actions/auth';
 import { maskEmail } from '@/lib/format';
@@ -21,15 +22,19 @@ export default function ForgotPassword() {
   const [cooldownUntil, setCooldownUntil] = useState(0);
   const left = useCountdown(cooldownUntil);
 
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<'send' | 'verify' | 'reset' | null>(null);
+  const requesting = useRef(false);
 
   const sendCode = async (e?: FormEvent) => {
     e?.preventDefault();
+    if (requesting.current || (step === 'code' && left > 0)) return;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError('Enter the email on your account.');
-    setBusy(true);
+    requesting.current = true;
+    setPhase('send');
     const r = await requestPasswordReset(email).catch(() => null);
-    setBusy(false);
-    if (r && !r.ok) return setError(r.error);
+    requesting.current = false;
+    setPhase(null);
+    if (!r || !r.ok) return setError(r?.error ?? "We couldn't send the code. Check your connection and try again.");
     setError(null);
     setAttempts(5);
     setCode('');
@@ -38,12 +43,16 @@ export default function ForgotPassword() {
   };
   const verify = async (e: FormEvent) => {
     e.preventDefault();
+    if (requesting.current) return;
     if (code.length !== 6) return setError('Enter all 6 digits.');
     if (attempts <= 0) return setError('Too many attempts. Request a new code.');
-    setBusy(true);
+    requesting.current = true;
+    setPhase('verify');
     const r = await verifyResetCode(email, code).catch(() => null);
-    setBusy(false);
-    if (!r || !r.ok) {
+    requesting.current = false;
+    setPhase(null);
+    if (!r) return setError("We couldn't check the code. Check your connection and try again.");
+    if (!r.ok) {
       const n = attempts - 1;
       setAttempts(n);
       if (r?.code === 'throttled') return setError(r.error);
@@ -54,11 +63,14 @@ export default function ForgotPassword() {
   };
   const reset = async (e: FormEvent) => {
     e.preventDefault();
+    if (requesting.current) return;
     if (pw.length < 8) return setError('Use at least 8 characters.');
     if (pw !== confirm) return setError("Passwords don't match.");
-    setBusy(true);
+    requesting.current = true;
+    setPhase('reset');
     const r = await setNewPassword(pw, confirm).catch(() => null);
-    setBusy(false);
+    requesting.current = false;
+    setPhase(null);
     if (!r || !r.ok) return setError(r?.error ?? "We couldn't update the password. Try again.");
     setError(null);
     setStep('done');
@@ -77,9 +89,9 @@ export default function ForgotPassword() {
           <Field label="Email" error={error}>
             {(p) => <input {...p} className="input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />}
           </Field>
-          <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy} aria-busy={busy}>
+          <ActionButton type="submit" className="btn btn-primary btn-lg btn-block" pendingLabel={phase === 'send' ? 'Sending your code…' : undefined}>
             Send code
-          </button>
+          </ActionButton>
         </form>
       )}
       {step === 'code' && (
@@ -95,16 +107,16 @@ export default function ForgotPassword() {
               {error}
             </span>
           )}
-          <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy} aria-busy={busy}>
+          <ActionButton type="submit" className="btn btn-primary btn-lg btn-block" disabled={phase !== null} pendingLabel={phase === 'verify' ? 'Checking your code…' : undefined}>
             Verify code
-          </button>
+          </ActionButton>
           <div className="row row-between small">
-            <button type="button" className="link-btn" onClick={() => setStep('email')}>
+            <button type="button" className="link-btn" disabled={phase !== null} onClick={() => setStep('email')}>
               Use a different email
             </button>
-            <button type="button" className="link-btn" disabled={left > 0} onClick={() => sendCode()} style={left > 0 ? { color: 'var(--faint)', textDecoration: 'none', cursor: 'default' } : undefined}>
+            <ActionButton className="btn btn-ghost" disabled={left > 0 || phase !== null} onClick={() => sendCode()} pendingLabel={phase === 'send' ? 'Sending your code…' : undefined}>
               {left > 0 ? `Resend in ${fmtCountdown(left)}` : 'Resend code'}
-            </button>
+            </ActionButton>
           </div>
         </form>
       )}
@@ -118,9 +130,9 @@ export default function ForgotPassword() {
           <Field label="Confirm new password" error={error}>
             {(p) => <PasswordInput {...p} name="confirm" autoComplete="new-password" value={confirm} onChange={setConfirm} />}
           </Field>
-          <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy} aria-busy={busy}>
+          <ActionButton type="submit" className="btn btn-primary btn-lg btn-block" pendingLabel={phase === 'reset' ? 'Updating your password…' : undefined}>
             Update password
-          </button>
+          </ActionButton>
         </form>
       )}
       {step === 'done' && (

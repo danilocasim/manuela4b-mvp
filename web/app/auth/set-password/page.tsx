@@ -1,8 +1,9 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { AuthFrame } from '@/components/auth-frame';
+import { ActionButton } from '@/components/progress';
 import { Field, Notice, PasswordInput } from '@/components/ui';
 import { setInitialPassword } from '@/lib/actions/auth';
 
@@ -13,14 +14,18 @@ export default function SetPassword() {
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitting.current) return;
     if (pw.length < 8) return setError('Use at least 8 characters.');
     if (pw !== confirm) return setError("Passwords don't match.");
+    submitting.current = true;
     setBusy(true);
     const r = await setInitialPassword(pw, confirm).catch(() => null);
     if (!r || !r.ok) {
+      submitting.current = false;
       setBusy(false);
       return setError(r?.error ?? "We couldn't save the password. Try again.");
     }
@@ -41,9 +46,9 @@ export default function SetPassword() {
         <Field label="Confirm new password">
           {(p) => <PasswordInput {...p} name="confirm" autoComplete="new-password" value={confirm} onChange={setConfirm} />}
         </Field>
-        <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy} aria-busy={busy}>
-          {busy ? 'Saving…' : 'Save password'}
-        </button>
+        <ActionButton type="submit" className="btn btn-primary btn-lg btn-block" pendingLabel={busy ? 'Saving your password…' : undefined}>
+          Save password
+        </ActionButton>
       </form>
     </AuthFrame>
   );

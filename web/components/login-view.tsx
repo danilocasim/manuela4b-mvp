@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { signIn } from '@/lib/actions/auth';
 import type { Role } from '@/lib/types';
 import { AuthFrame } from './auth-frame';
 import { Icon } from './icons';
+import { ActionButton } from './progress';
 import { Field, Notice, PasswordInput } from './ui';
 
 type FormMsg = { text: string; link?: { href: string; label: string } };
@@ -30,29 +31,35 @@ export function LoginView({ portal }: { portal: Role }) {
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<{ id?: string; pw?: string }>({});
   const [formError, setFormError] = useState<FormMsg | null>(() => REASONS[params.get('e') ?? ''] ?? null);
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<'signing-in' | 'opening' | null>(null);
+  const submitting = useRef(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitting.current) return;
     const next: typeof errors = {};
     if (!identifier.trim()) next.id = 'Enter your username, email or mobile number.';
     if (!password) next.pw = 'Enter your password.';
     setErrors(next);
     setFormError(null);
     if (next.id || next.pw) return;
-    setBusy(true);
+    submitting.current = true;
+    setPhase('signing-in');
     try {
       const r = await signIn({ identifier, password, portal });
       if (!r.ok) {
         setFormError(r.message ?? { text: r.error });
-        setBusy(false);
+        submitting.current = false;
+        setPhase(null);
         return;
       }
+      setPhase('opening');
       router.replace(r.data.redirect);
       router.refresh();
     } catch {
       setFormError({ text: "We couldn't reach the server. Check your connection and try again." });
-      setBusy(false);
+      submitting.current = false;
+      setPhase(null);
     }
   };
 
@@ -82,7 +89,7 @@ export function LoginView({ portal }: { portal: Role }) {
           </Notice>
         )}
         <Field label="Username, email or mobile number" error={errors.id} hint="Mobile numbers work like a username — we never send SMS codes.">
-          {(p) => <input {...p} className="input" name="identifier" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} />}
+          {(p) => <input {...p} className="input" name="identifier" autoComplete="username" value={identifier} readOnly={phase !== null} onChange={(e) => setIdentifier(e.target.value)} />}
         </Field>
         <Field label="Password" error={errors.pw}>
           {(p) => <PasswordInput {...p} name="password" autoComplete="current-password" value={password} onChange={setPassword} />}
@@ -93,9 +100,9 @@ export function LoginView({ portal }: { portal: Role }) {
             Forgot password?
           </Link>
         </div>
-        <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy} aria-busy={busy}>
-          {busy ? 'Signing in…' : 'Sign in'}
-        </button>
+        <ActionButton type="submit" className="btn btn-primary btn-lg btn-block" pendingLabel={phase === 'opening' ? 'Opening your portal…' : phase === 'signing-in' ? 'Signing you in…' : undefined}>
+          Sign in
+        </ActionButton>
       </form>
 
       {portal === 'resident' && (

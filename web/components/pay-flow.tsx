@@ -8,6 +8,7 @@ import { maskEmail } from '@/lib/format';
 import type { CheckoutIntent } from '@/lib/types';
 import { Dialog } from './dialog';
 import { Icon } from './icons';
+import { ActionButton } from './progress';
 import { Notice } from './ui';
 import { useToast } from './toast';
 
@@ -77,16 +78,29 @@ function PayVerifyDialog({ onClose, onVerified }: { onClose: () => void; onVerif
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<'send' | 'verify' | null>(null);
+  const requesting = useRef(false);
+  const dismissed = useRef(false);
   const [cooldownUntil, setCooldownUntil] = useState(0);
   const left = useCountdown(cooldownUntil);
 
+  const close = () => {
+    dismissed.current = true;
+    onClose();
+  };
+
   const send = async () => {
-    setBusy(true);
-    const r = await sendPayCode();
-    setBusy(false);
+    if (requesting.current || left > 0) return;
+    requesting.current = true;
+    setPhase('send');
+    setError(null);
+    const r = await sendPayCode().catch(() => null);
+    if (dismissed.current) return;
+    requesting.current = false;
+    setPhase(null);
+    if (!r) return setError("We couldn't send the code. Check your connection and try again.");
     if (!r.ok) {
-      toast(r.error, { tone: 'bad' });
+      setError(r.error);
       if (r.code === 'cooldown') setSent(true);
       return;
     }
@@ -98,10 +112,16 @@ function PayVerifyDialog({ onClose, onVerified }: { onClose: () => void; onVerif
     toast(`Code sent to ${r.data.email}`);
   };
   const verify = async () => {
+    if (requesting.current) return;
     if (code.length !== 6) return setError('Enter all 6 digits.');
-    setBusy(true);
-    const r = await verifyPayCode(code);
-    setBusy(false);
+    requesting.current = true;
+    setPhase('verify');
+    setError(null);
+    const r = await verifyPayCode(code).catch(() => null);
+    if (dismissed.current) return;
+    requesting.current = false;
+    setPhase(null);
+    if (!r) return setError("We couldn't check the code. Check your connection and try again.");
     if (!r.ok) return setError(r.error);
     onVerified();
   };
@@ -111,26 +131,26 @@ function PayVerifyDialog({ onClose, onVerified }: { onClose: () => void; onVerif
       title="Confirm it's you"
       description="We ask for a one-time code before any online payment."
       size="sm"
-      onClose={onClose}
+      onClose={close}
       footer={
         sent ? (
           <>
-            <button key="resend" type="button" className="btn btn-ghost" onClick={send} disabled={left > 0 || busy}>
+            <ActionButton key="resend" className="btn btn-ghost" onClick={send} disabled={left > 0 || phase !== null} pendingLabel={phase === 'send' ? 'Sending code…' : undefined}>
               {left > 0 ? `Resend in ${fmtCountdown(left)}` : 'Resend code'}
-            </button>
+            </ActionButton>
             {/* Distinct keys stop React reusing the "send" button as this submit button mid-click. */}
-            <button key="verify" type="submit" form="pay-otp" className="btn btn-primary" disabled={busy} aria-busy={busy}>
-              {busy ? 'Checking…' : 'Verify & continue'}
-            </button>
+            <ActionButton key="verify" type="submit" form="pay-otp" className="btn btn-primary" disabled={phase !== null} pendingLabel={phase === 'verify' ? 'Checking your code…' : undefined}>
+              Verify & continue
+            </ActionButton>
           </>
         ) : (
           <>
-            <button key="cancel" type="button" className="btn btn-secondary" onClick={onClose}>
+            <button key="cancel" type="button" className="btn btn-secondary" onClick={close}>
               Cancel
             </button>
-            <button key="send" type="button" className="btn btn-primary" onClick={send} disabled={busy} aria-busy={busy}>
-              <Icon name="mail" /> {busy ? 'Sending…' : 'Email me a code'}
-            </button>
+            <ActionButton key="send" className="btn btn-primary" onClick={send} pendingLabel={phase === 'send' ? 'Sending code…' : undefined}>
+              <Icon name="mail" /> Email me a code
+            </ActionButton>
           </>
         )
       }
@@ -157,15 +177,10 @@ function PayVerifyDialog({ onClose, onVerified }: { onClose: () => void; onVerif
             Enter the code sent to <strong>{email}</strong>.
           </p>
           <OtpInput value={code} onChange={(v) => (setCode(v), setError(null))} invalid={!!error} />
-          {error && (
-            <span className="field-error" role="alert">
-              <Icon name="alert" />
-              {error}
-            </span>
-          )}
           <p className="tiny muted">Didn&apos;t get it? Check spam, or resend after the timer.</p>
         </form>
       )}
+      {error && <p className="field-error" role="alert"><Icon name="alert" /> {error}</p>}
     </Dialog>
   );
 }
@@ -182,15 +197,23 @@ export function usePayFlow() {
   const toast = useToast();
   const [pending, setPending] = useState<CheckoutIntent | null>(null);
   const [busy, setBusy] = useState(false);
+  const opening = useRef(false);
   const go = async (intent: CheckoutIntent) => {
+    if (opening.current) return;
+    opening.current = true;
     setBusy(true);
-    const r = await startCheckout(toPayIntent(intent));
-    if (r.ok) {
+    const r = await startCheckout(toPayIntent(intent)).catch(() => null);
+    if (r?.ok) {
       toast('Opening PayMongo checkout…');
       window.location.assign(r.data.url);
       return;
     }
+    opening.current = false;
     setBusy(false);
+    if (!r) {
+      toast("We couldn't open checkout. Check your connection and try again.", { tone: 'bad' });
+      return;
+    }
     if (r.code === 'step_up_required') {
       setPending(intent);
       return;
@@ -198,7 +221,7 @@ export function usePayFlow() {
     toast(r.error, { tone: 'bad' });
   };
   const start = (intent: CheckoutIntent) => {
-    if (busy) return;
+    if (pending) return;
     // The server answers `step_up_required` when a code is needed; with the code switched off it goes straight to checkout.
     void go(intent);
   };

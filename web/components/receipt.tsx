@@ -60,6 +60,8 @@ export function ReceiptDialog({ source, onClose }: { source: ReceiptSource; onCl
       };
   }
 
+  const demo = data?.no.startsWith('DEMO-') ?? false;
+
   const print = () => {
     document.body.classList.add('is-printing-dialog');
     const done = () => {
@@ -72,7 +74,7 @@ export function ReceiptDialog({ source, onClose }: { source: ReceiptSource; onCl
 
   return (
     <Dialog
-      title="Official receipt"
+      title={demo ? 'Sample receipt' : 'Official receipt'}
       description={data ? `${data.no} · ${fmtDate(data.date)}` : undefined}
       onClose={onClose}
       size="lg"
@@ -111,7 +113,7 @@ export function ReceiptDialog({ source, onClose }: { source: ReceiptSource; onCl
                   <LogoMark />
                   <div>
                     <h3>Manuela 4B Homeowners Association</h3>
-                    <p className="small muted">Manuela 4B Subdivision · Official receipt</p>
+                    <p className="small muted">{demo ? 'Demonstration only · Not proof of payment' : 'Manuela 4B Subdivision · Official receipt'}</p>
                   </div>
                 </div>
                 <div className="receipt-no">

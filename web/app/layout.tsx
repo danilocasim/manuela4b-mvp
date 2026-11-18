@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
 import { Suspense, type ReactNode } from 'react';
 import { PrintPrep } from '@/components/print-prep';
+import { LoadingScreen } from '@/components/progress';
 import { ToastProvider } from '@/components/toast';
 import './globals.css';
 
@@ -25,7 +26,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en-PH" className={inter.variable}>
       <body>
         <ToastProvider>
-          <Suspense fallback={null}>{children}</Suspense>
+          <Suspense fallback={<LoadingScreen />}>{children}</Suspense>
           <PrintPrep />
         </ToastProvider>
       </body>

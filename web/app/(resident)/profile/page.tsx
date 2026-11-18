@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { Icon } from '@/components/icons';
+import { ActionButton } from '@/components/progress';
 import { useToast } from '@/components/toast';
 import { Avatar, Field, PageHead, StatusPill } from '@/components/ui';
 import { addressOf, me } from '@/lib/domain';
@@ -14,6 +15,8 @@ import { STREETS, type Ownership, type Person, type Street } from '@/lib/types';
 export default function Profile() {
   const { db } = useData();
   const { run, pending } = useAction();
+  const { run: runHousehold, pending: savingHousehold } = useAction();
+  const { run: runPhoto, pending: uploadingPhoto } = useAction();
   const toast = useToast();
   const h = me(db);
   const [f, setF] = useState({ name: h.name, email: h.email, contact: h.contact, street: h.street as Street, house: h.house });
@@ -44,7 +47,7 @@ export default function Profile() {
 
   const saveHousehold = (e: FormEvent) => {
     e.preventDefault();
-    void run(() => saveHouseholdAction(h.id, ownership, em, members.filter((m) => m.name.trim())), 'Household details saved');
+    void runHousehold(() => saveHouseholdAction(h.id, ownership, em, members.filter((m) => m.name.trim())), 'Household details saved');
   };
 
   const uploadPhoto = (file?: File) => {
@@ -53,7 +56,7 @@ export default function Profile() {
     if (file.size > 2 * 1024 * 1024) return toast('Photo must be 2 MB or smaller.', { tone: 'bad' });
     const form = new FormData();
     form.set('file', file);
-    void run(() => uploadAvatar(form), 'Photo updated');
+    void runPhoto(() => uploadAvatar(form), 'Photo updated');
   };
 
   return (
@@ -62,10 +65,11 @@ export default function Profile() {
       <section className="card profile-head" style={{ gridTemplateColumns: 'auto 1fr' }}>
         <div className="stack-sm" style={{ alignItems: 'center' }}>
           <Avatar name={h.name} size="xl" photo={h.photo} />
-          <label className="btn btn-ghost btn-sm" style={{ position: 'relative' }}>
-            <Icon name="camera" /> Change
-            <input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Change profile photo" onChange={(e) => uploadPhoto(e.target.files?.[0])} style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer' }} />
+          <label className="btn btn-ghost btn-sm" aria-busy={uploadingPhoto} style={{ position: 'relative' }}>
+            <Icon name="camera" /> {uploadingPhoto ? 'Uploading photo…' : 'Change photo'}
+            <input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Change profile photo" disabled={uploadingPhoto} onChange={(e) => uploadPhoto(e.target.files?.[0])} style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer' }} />
           </label>
+          <span className="sr-only" role="status">{uploadingPhoto ? 'Uploading photo…' : ''}</span>
         </div>
         <div>
           <div className="row row-wrap">
@@ -116,9 +120,9 @@ export default function Profile() {
               </Field>
             </div>
             <div className="card-foot" style={{ justifyContent: 'flex-end' }}>
-              <button type="submit" className="btn btn-primary" disabled={pending}>
+              <ActionButton type="submit" className="btn btn-primary" pendingLabel={pending ? 'Saving your details…' : undefined}>
                 Save details
-              </button>
+              </ActionButton>
             </div>
           </form>
 
@@ -160,9 +164,9 @@ export default function Profile() {
               </fieldset>
             </div>
             <div className="card-foot" style={{ justifyContent: 'flex-end' }}>
-              <button type="submit" className="btn btn-primary" disabled={pending}>
+              <ActionButton type="submit" className="btn btn-primary" pendingLabel={savingHousehold ? 'Saving household details…' : undefined}>
                 Save household
-              </button>
+              </ActionButton>
             </div>
           </form>
         </div>

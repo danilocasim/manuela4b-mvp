@@ -3,6 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Icon, type IconName } from '@/components/icons';
+import { ActionButton } from '@/components/progress';
 import { Empty, Field, Notice, PageHead, Segmented, StatusPill, Tabs } from '@/components/ui';
 import { TODAY } from '@/lib/dates';
 import { me } from '@/lib/domain';
@@ -223,9 +224,9 @@ export default function ResidentFeedback() {
             <p className="tiny muted">Only HOA officers see your submissions and photos.</p>
           </div>
           <div className="card-foot" style={{ justifyContent: 'flex-end' }}>
-            <button type="submit" className="btn btn-primary" disabled={pending}>
+            <ActionButton type="submit" className="btn btn-primary" pendingLabel={pending ? 'Sending to the HOA…' : undefined}>
               <Icon name="send" /> Send to HOA
-            </button>
+            </ActionButton>
           </div>
         </form>
       ) : (
