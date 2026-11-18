@@ -74,7 +74,7 @@ Never commit values. In Coolify they live on the app (and shared variables of th
 
 Use `mcsantos` on staging with the privately shared demo password. In **Dues & receipts**:
 
-1. Check the total left to pay and the monthly rows, including a late partial payment and an unpaid balance. The default demo puts ₱100 toward October 2026 and leaves ₱150 due. If October already has payment activity, the staging seed chooses the next eligible past-due month instead.
+1. Check the total left to pay and select **Pay dues** to see the open months. On a fresh seed, ₱100 was paid toward October 2026 and ₱150 is left. If all original months were already paid, the staging seed adds two older sample months instead of replacing payments. Select **Show older months** to see them in the monthly list.
 2. Select **Show older receipts** to reach January–December 2025. Open **View receipt** to see the print / PDF option. `DEMO-DUES-PARTIAL` is marked sample-only on screen and in print.
 3. Archive and restore a receipt. It moves between lists without changing the balance. Late dues do not incur penalties; the portal has no late-fee policy.
 
