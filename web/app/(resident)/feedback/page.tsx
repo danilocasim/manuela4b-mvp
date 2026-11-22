@@ -1,13 +1,14 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Icon, type IconName } from '@/components/icons';
 import { ActionButton } from '@/components/progress';
 import { Empty, Field, Notice, PageHead, Segmented, StatusPill, Tabs } from '@/components/ui';
-import { TODAY } from '@/lib/dates';
+import { CUR, TODAY, historyMonth } from '@/lib/dates';
 import { me } from '@/lib/domain';
-import { fmtDate, fmtRelative, fmtStamp } from '@/lib/format';
+import { duesReviewSubject, fmtDate, fmtRelative, fmtStamp } from '@/lib/format';
 import { setMyFeedbackArchived, submitFeedback } from '@/lib/actions/resident';
 import { useAction, useData } from '@/lib/data/provider';
 import type { FeedbackType, Urgency } from '@/lib/types';
@@ -27,12 +28,19 @@ interface Photo {
 
 /** C20 / C21 — suggestions, concerns and incident reports with photos; own history. */
 export default function ResidentFeedback() {
+  const params = useSearchParams();
+  const period = historyMonth(params.get('duesMonth'), CUR);
+  return <Feedback key={period ?? 'feedback'} period={period} />;
+}
+
+function Feedback({ period }: { period?: string }) {
   const { db } = useData();
   const { run, pending } = useAction();
   const params = useSearchParams();
+  const router = useRouter();
   const h = me(db);
-  const focusId = Number(params.get('id')) || null;
-  const typeParam = params.get('type');
+  const focusId = period ? null : Number(params.get('id')) || null;
+  const typeParam = period ? 'concern' : params.get('type');
   const [tab, setTab] = useState<'new' | 'mine'>(focusId && !typeParam ? 'mine' : 'new');
   const [type, setType] = useState<FeedbackType>(TYPES.find((t) => t.value === typeParam)?.value ?? 'concern');
   const [subject, setSubject] = useState('');
@@ -71,7 +79,7 @@ export default function ResidentFeedback() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const err: Record<string, string> = {};
-    if (subject.trim().length < 4) err.subject = 'Add a short subject.';
+    if (!period && subject.trim().length < 4) err.subject = 'Add a short subject.';
     if (message.trim().length < 10) err.message = 'Tell us a bit more (at least 10 characters).';
     if (type === 'incident') {
       if (!category) err.category = 'Choose a category.';
@@ -81,8 +89,11 @@ export default function ResidentFeedback() {
     setErrors(err);
     if (Object.keys(err).length) return;
     const form = new FormData();
-    form.set('type', type);
-    form.set('subject', subject.trim());
+    if (period) form.set('duesMonth', period);
+    else {
+      form.set('type', type);
+      form.set('subject', subject.trim());
+    }
     form.set('message', message.trim());
     if (type === 'incident') {
       form.set('category', category);
@@ -113,6 +124,7 @@ export default function ResidentFeedback() {
     setTab('mine');
     setView('active');
     setOpenId(data.id);
+    if (period) router.replace(`/feedback?id=${data.id}`, { scroll: false });
   };
 
   const mine = db.feedback.filter((f) => f.homeownerId === h.id && (view === 'archived' ? f.residentArchived : !f.residentArchived)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -132,23 +144,31 @@ export default function ResidentFeedback() {
       {tab === 'new' ? (
         <form className="card" onSubmit={submit} noValidate>
           <div className="card-body stack-lg">
-            <fieldset className="fieldset">
-              <legend className="field-label">What is this about?</legend>
-              <div className="facility-pick" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
-                {TYPES.map((t) => (
-                  <label key={t.value} className="facility-opt">
-                    <input type="radio" name="type" checked={type === t.value} onChange={() => setType(t.value)} />
-                    <span className={`li-icon ${t.value === 'incident' ? 'li-icon--bad' : t.value === 'concern' ? 'li-icon--warn' : 'li-icon--info'}`}>
-                      <Icon name={t.icon} />
-                    </span>
-                    <span>
-                      <strong>{t.label}</strong>
-                      <small>{t.hint}</small>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+            {period && (
+              <Notice tone="plain">
+                <strong>{duesReviewSubject(period)}</strong>
+                <p>The HOA will receive the billing month with your message. Check My submissions for their reply.</p>
+              </Notice>
+            )}
+            {!period && (
+              <fieldset className="fieldset">
+                <legend className="field-label">What is this about?</legend>
+                <div className="facility-pick" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+                  {TYPES.map((t) => (
+                    <label key={t.value} className="facility-opt">
+                      <input type="radio" name="type" checked={type === t.value} onChange={() => setType(t.value)} />
+                      <span className={`li-icon ${t.value === 'incident' ? 'li-icon--bad' : t.value === 'concern' ? 'li-icon--warn' : 'li-icon--info'}`}>
+                        <Icon name={t.icon} />
+                      </span>
+                      <span>
+                        <strong>{t.label}</strong>
+                        <small>{t.hint}</small>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
             {type === 'incident' && (
               <div className="form-grid">
                 <Field label="Category" error={errors.category}>
@@ -183,10 +203,12 @@ export default function ResidentFeedback() {
                 </div>
               </div>
             )}
-            <Field label="Subject" error={errors.subject}>
-              {(p) => <input {...p} className="input" maxLength={120} value={subject} onChange={(e) => setSubject(e.target.value)} />}
-            </Field>
-            <Field label="Message" error={errors.message} hint={`${message.length}/2000`}>
+            {!period && (
+              <Field label="Subject" error={errors.subject}>
+                {(p) => <input {...p} className="input" maxLength={120} value={subject} onChange={(e) => setSubject(e.target.value)} />}
+              </Field>
+            )}
+            <Field label="Message" error={errors.message} hint={period ? 'Include what looks wrong and, if you paid, the date, amount, method and transaction reference. Never share passwords or one-time codes.' : `${message.length}/2000`}>
               {(p) => <textarea {...p} className="textarea" maxLength={2000} rows={5} value={message} onChange={(e) => setMessage(e.target.value)} />}
             </Field>
             {type === 'incident' && (
@@ -224,6 +246,7 @@ export default function ResidentFeedback() {
             <p className="tiny muted">Only HOA officers see your submissions and photos.</p>
           </div>
           <div className="card-foot" style={{ justifyContent: 'flex-end' }}>
+            {period && <Link href="/dues#month-history" className="btn btn-secondary">Back to dues history</Link>}
             <ActionButton type="submit" className="btn btn-primary" pendingLabel={pending ? 'Sending to the HOA…' : undefined}>
               <Icon name="send" /> Send to HOA
             </ActionButton>

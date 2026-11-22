@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { Dialog } from '@/components/dialog';
 import { Icon, type IconName } from '@/components/icons';
@@ -8,43 +9,66 @@ import { LedgerLegend, MonthLedger } from '@/components/tiles';
 import { MethodBadge, Pill, StatusPill } from '@/components/ui';
 import { useData } from '@/lib/data/provider';
 import { CUR } from '@/lib/dates';
-import { eqItemsLabel, facility, type Bill, type TimelineItem } from '@/lib/domain';
+import { eqItemsLabel, facility, timeline, type Bill, type TimelineItem } from '@/lib/domain';
 import { METHOD_LABEL, fmtDate, fmtPeriodLong, fmtStamp, fmtTimeRange, peso } from '@/lib/format';
 import type { EqBooking, Homeowner, Payment, Reservation } from '@/lib/types';
-import type { MonthHistorySample } from './month-history-sample';
 
-/** Read-only month drill-down on the officer's homeowner profile. */
-export function MonthHistory({ h, bills, payments, activity, sample }: { h: Homeowner; bills: Bill[]; payments: Payment[]; activity: TimelineItem[]; sample?: MonthHistorySample }) {
-  const { db } = useData();
+export interface MonthHistorySample {
+  homeownerId: number;
+  bill: Bill;
+  duesPayments: Payment[];
+  reservations: Reservation[];
+  rentals: EqBooking[];
+  events: TimelineItem[];
+}
+
+/** Month drill-down for either portal, using only the selected household's records. */
+export function MonthHistory({ h, bills, payments, activity, sample, compact }: { h: Homeowner; bills: Bill[]; payments?: Payment[]; activity?: TimelineItem[]; sample?: MonthHistorySample; compact?: boolean }) {
+  const { db, role } = useData();
   const [period, setPeriod] = useState<string | null>(null);
-  const { spaces, equipment, startYear } = useMemo(() => {
+  const { spaces, equipment, ownPayments, events, startYear } = useMemo(() => {
     const spaces = db.reservations.filter((r) => r.homeownerId === h.id);
     const equipment = db.eqBookings.filter((b) => b.homeownerId === h.id);
-    let first = activity.at(-1)?.at.slice(0, 7) ?? CUR;
-    for (const p of payments) if (p.period < first) first = p.period;
+    const ownPayments = payments ?? db.payments.filter((p) => p.homeownerId === h.id)
+      .sort((a, b) => ((b.paidAt ?? '') + b.time).localeCompare((a.paidAt ?? '') + a.time));
+    const events = activity ?? timeline(db, h);
+    let first = events.at(-1)?.at.slice(0, 7) ?? CUR;
+    for (const p of ownPayments) if (p.period < first) first = p.period;
     for (const r of spaces) if (r.date.slice(0, 7) < first) first = r.date.slice(0, 7);
     for (const b of equipment) if (b.start.slice(0, 7) < first) first = b.start.slice(0, 7);
-    return { spaces, equipment, startYear: Number(first.slice(0, 4)) };
-  }, [activity, payments, db.reservations, db.eqBookings, h.id]);
+    return { spaces, equipment, ownPayments, events, startYear: Number(first.slice(0, 4)) };
+  }, [activity, payments, db, h]);
 
+  const ledger = <MonthLedger bills={bills} startYear={startYear} years={compact ? 1 : undefined} compact={compact} onSelect={setPeriod} />;
   return (
-    <section className="card mt-16">
-      <div className="card-head">
-        <div>
-          <h2 className="card-title">Dues ledger</h2>
-          <p className="card-sub">Select a month to see dues, payments, bookings and activity. Tile colors show dues status.</p>
-        </div>
-        <LedgerLegend />
-      </div>
-      <div className="card-body">
-        <MonthLedger bills={bills} startYear={startYear} onSelect={setPeriod} />
-      </div>
-      {period && <HistoryDrawer period={period} name={h.name} bill={bills.find((b) => b.period === period)} payments={payments} spaces={spaces} equipment={equipment} activity={activity} sample={sample?.bill.period === period ? sample : undefined} onClose={() => setPeriod(null)} />}
-    </section>
+    <>
+      {compact ? (
+        <>
+          {ledger}
+          <div className="mt-8"><LedgerLegend dark /></div>
+        </>
+      ) : (
+        <section className="card mt-16" id="month-history">
+          <div className="card-head">
+            <div>
+              <h2 className="card-title">{role === 'resident' ? 'Monthly history' : 'Dues ledger'}</h2>
+              <p className="card-sub">Select a month to see dues, payments, bookings and activity. Tile colors show dues status.</p>
+            </div>
+            <LedgerLegend />
+          </div>
+          <div className="card-body">{ledger}</div>
+        </section>
+      )}
+      {period && (
+        <HistoryDrawer period={period} name={h.name} bill={bills.find((b) => b.period === period)} payments={ownPayments}
+          spaces={spaces} equipment={equipment} activity={events} resident={role === 'resident'}
+          sample={role === 'admin' && sample?.bill.period === period ? sample : undefined} onClose={() => setPeriod(null)} />
+      )}
+    </>
   );
 }
 
-function HistoryDrawer({ period, name, bill, payments, spaces, equipment, activity, sample, onClose }: {
+function HistoryDrawer({ period, name, bill, payments, spaces, equipment, activity, resident, sample, onClose }: {
   period: string;
   name: string;
   bill: Bill | undefined;
@@ -52,6 +76,7 @@ function HistoryDrawer({ period, name, bill, payments, spaces, equipment, activi
   spaces: Reservation[];
   equipment: EqBooking[];
   activity: TimelineItem[];
+  resident: boolean;
   sample?: MonthHistorySample;
   onClose: () => void;
 }) {
@@ -95,15 +120,22 @@ function HistoryDrawer({ period, name, bill, payments, spaces, equipment, activi
                 <dt>Remaining</dt><dd className="num strong">{peso(shownBill.remaining)}</dd>
               </dl>
             ) : <p className="small muted">No dues billed for this month.</p>}
+            {resident && (
+              <div className="row">
+                <Link className="btn btn-secondary" href={`/feedback?duesMonth=${period}`}>
+                  <Icon name="message" /> Ask the HOA to review dues
+                </Link>
+              </div>
+            )}
           </section>
           <section className="stack-sm">
             <div><h3>Dues payments & receipts</h3><p className="small muted">Payments applied to {fmtPeriodLong(period)}, even if paid on a different date.</p></div>
-            {duesPayments.length === 0 ? <p className="small muted">No payments applied to this month.</p> : (
+            {duesPayments.length === 0 ? <p className="small muted">No payments recorded for this month.</p> : (
               <ul className="list">
                 {duesPayments.map((p) => (
                   <li className="list-item" key={p.id}>
                     <span className="li-main">
-                      <strong>{peso(p.amount)} {p.archived && <span className="tag">archived</span>}</strong>
+                      <strong>{peso(p.amount)} {(resident ? p.residentArchived : p.archived) && <span className="tag">archived</span>}</strong>
                       <small>{p.status === 'paid' ? `${fmtDate(p.paidAt)} · ${p.receipt}` : 'Checkout not confirmed'} · <MethodBadge method={p.method} label={METHOD_LABEL[p.method]} /></small>
                     </span>
                     {p.status === 'paid' && p.paidAt && <ReceiptButton no={p.receipt} onClick={() => setReceipt(showingSample ? { kind: 'dues', sample: p } : { kind: 'dues', id: p.id })} />}

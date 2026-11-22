@@ -3761,6 +3761,12 @@ dialog.drawer .modal-foot {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
   color: rgba(255, 255, 255, 0.35);
 }
+.balance-hero button.mtile--none {
+  color: #b9cfc7;
+}
+.balance-hero button.mtile:focus-visible {
+  outline-color: var(--brand-200);
+}
 .balance-hero .mtile--due {
   background: transparent;
   color: var(--brand-200);

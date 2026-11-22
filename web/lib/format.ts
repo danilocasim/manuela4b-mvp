@@ -51,6 +51,8 @@ export function fmtPeriodLong(p: string): string {
   return `${MONTH[m - 1]} ${y}`;
 }
 
+export const duesReviewSubject = (period: string) => `Dues review — ${fmtPeriodLong(period)}`;
+
 export const monthShort = (p: string) => MON[Number(p.split('-')[1]) - 1];
 
 export function fmtHour(h: number): string {

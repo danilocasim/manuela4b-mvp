@@ -1,7 +1,9 @@
 'use server';
 
 import { refresh } from 'next/cache';
-import { env } from '@/lib/env';
+import { historyMonth, manilaParts } from '@/lib/dates';
+import { env, serverNow } from '@/lib/env';
+import { duesReviewSubject } from '@/lib/format';
 import { getSession, sessionFor } from '@/lib/session';
 import { adminClient } from '@/lib/supabase/admin';
 import { nullable } from '@/lib/supabase/args';
@@ -113,9 +115,14 @@ export async function submitFeedback(form: FormData): Promise<ActionResult<{ id:
   const s = await sessionFor('resident');
   if (!s) return fail('Only active residents can send feedback.', 'forbidden');
   const g = (k: string) => String(form.get(k) ?? '').trim();
-  const type = g('type') as FeedbackType;
+  const requestedMonth = form.get('duesMonth');
+  const period = typeof requestedMonth === 'string'
+    ? historyMonth(requestedMonth, manilaParts(serverNow().toISOString()).date.slice(0, 7))
+    : undefined;
+  if (requestedMonth !== null && !period) return fail('Choose a month from your dues history.', 'invalid_period');
+  const type = period ? 'concern' : (g('type') as FeedbackType);
   if (!['suggestion', 'concern', 'incident'].includes(type)) return fail('Choose a type.', 'invalid', 'type');
-  const subject = g('subject');
+  const subject = period ? duesReviewSubject(period) : g('subject');
   const message = g('message');
   if (subject.length < 4) return fail('Add a short subject (4+ characters).', 'invalid', 'subject');
   if (message.length < 10) return fail('Tell us a bit more (10+ characters).', 'invalid', 'message');

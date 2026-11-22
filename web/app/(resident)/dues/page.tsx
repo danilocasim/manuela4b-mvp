@@ -7,7 +7,7 @@ import { Icon } from '@/components/icons';
 import { usePayFlow } from '@/components/pay-flow';
 import { ActionButton } from '@/components/progress';
 import { ReceiptDialog } from '@/components/receipt';
-import { LedgerLegend, MonthLedger } from '@/components/tiles';
+import { MonthHistory } from '@/components/month-history';
 import { useToast } from '@/components/toast';
 import { Empty, MethodBadge, Notice, PageHead, Pill, Segmented, StatusPill } from '@/components/ui';
 import { CUR, TODAY } from '@/lib/dates';
@@ -60,6 +60,7 @@ export default function ResidentDues() {
         lede={`${peso(dueFor(h, CUR))} per month, due on the 10th${next ? ` (${peso(next.due)} from ${fmtPeriodLong(next.from)})` : ''}. Pay one month at a time with GCash or Maya.`}
         actions={
           <>
+            <a className="btn btn-secondary dues-action" href="#month-history">Monthly history</a>
             <a className="btn btn-secondary dues-action" href="#receipts">Go to receipts</a>
             {s.open.length > 0 && (
               <button type="button" className="btn btn-primary dues-action" disabled={pay.busy} onClick={() => setPayFor(s.open[0].period)}>
@@ -92,6 +93,8 @@ export default function ResidentDues() {
           <div className="stat-sub">{h.duesStart ? `Since ${fmtPeriodLong(h.duesStart)}` : 'No dues billed yet'}</div>
         </div>
       </section>
+
+      <MonthHistory h={h} bills={s.bills} />
 
       <div className="grid-2 mt-16" style={{ alignItems: 'start' }}>
         <section className="card">
@@ -182,16 +185,6 @@ export default function ResidentDues() {
           )}
         </section>
       </div>
-
-      <section className="card mt-16">
-        <div className="card-head">
-          <h2 className="card-title">Dues at a glance</h2>
-          <LedgerLegend />
-        </div>
-        <div className="card-body">
-          <MonthLedger bills={s.bills} />
-        </div>
-      </section>
 
       {payFor && <PayDuesDialog open={s.open} initial={payFor} onClose={() => setPayFor(null)} onContinue={(period, amount, method) => {
         setCheckoutPeriod(period);

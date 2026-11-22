@@ -34,6 +34,11 @@ export function manilaParts(iso: string): { date: string; time: string } {
   return { date: s.slice(0, 10), time: s.slice(11, 16) };
 }
 
+/** A ledger period that is not later than the current Manila month. */
+export function historyMonth(value: string | null, current: string): string | undefined {
+  return value && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value) && value <= current ? value : undefined;
+}
+
 export function toDate(s: string): Date {
   const [y, m, d] = s.slice(0, 10).split('-').map(Number);
   return new Date(y, (m || 1) - 1, d || 1, 12);

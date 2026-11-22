@@ -7,6 +7,7 @@ import { ConfirmDialog, Dialog } from '@/components/dialog';
 import { Icon } from '@/components/icons';
 import { IdDocument } from '@/components/id-doc';
 import { ReceiptDialog } from '@/components/receipt';
+import { MonthHistory, type MonthHistorySample } from '@/components/month-history';
 import { useToast } from '@/components/toast';
 import { Avatar, CopyButton, Crumbs, Empty, Field, Menu, MethodBadge, Notice, StatusPill } from '@/components/ui';
 import { archiveHomeowner, resetTempPassword, setHomeownerStatus } from '@/lib/actions/admin';
@@ -16,8 +17,6 @@ import { CUR } from '@/lib/dates';
 import { addressOf, dueFor, homeowner, nextRate, standing, timeline } from '@/lib/domain';
 import { METHOD_LABEL, fmtDate, fmtPeriod, fmtPeriodLong, fmtRelative, peso, plural } from '@/lib/format';
 import type { Homeowner, Ownership, Person } from '@/lib/types';
-import { MonthHistory } from './month-history';
-import type { MonthHistorySample } from './month-history-sample';
 
 type Modal = { kind: 'record' } | { kind: 'remind' } | { kind: 'status' } | { kind: 'archive' } | { kind: 'reset' } | { kind: 'household' } | { kind: 'receipt'; id: number } | { kind: 'edit'; id: number } | null;
 

@@ -1,15 +1,5 @@
 import 'server-only';
-import type { Bill, TimelineItem } from '@/lib/domain';
-import type { EqBooking, Payment, Reservation } from '@/lib/types';
-
-export interface MonthHistorySample {
-  homeownerId: number;
-  bill: Bill;
-  duesPayments: Payment[];
-  reservations: Reservation[];
-  rentals: EqBooking[];
-  events: TimelineItem[];
-}
+import type { MonthHistorySample } from '@/components/month-history';
 
 const homeownerId = 83;
 const period = '2026-09';

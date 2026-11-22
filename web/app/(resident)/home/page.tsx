@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { Icon } from '@/components/icons';
 import { ReceiptDialog, type ReceiptSource } from '@/components/receipt';
-import { LedgerLegend, MonthLedger } from '@/components/tiles';
+import { MonthHistory } from '@/components/month-history';
 import { Empty, MethodBadge, PageHead, StatusPill } from '@/components/ui';
 import { CUR, TODAY } from '@/lib/dates';
 import { addressOf, eqItemsLabel, facility, me, standing } from '@/lib/domain';
@@ -39,10 +39,7 @@ export default function ResidentHome() {
               ? `${openNames.length > 1 ? `${openNames.slice(0, -1).join(', ')} and ${openNames.at(-1)}` : openNames[0]} ${openNames.length > 1 ? 'are' : 'is'} open. ${s.open.some((b) => b.period === CUR) ? `${fmtPeriodLong(CUR).split(' ')[0]} is due today.` : ''}`
               : `You're settled through ${fmtPeriodLong(CUR)}. Thank you!`}
           </p>
-          <MonthLedger bills={s.bills} years={1} compact />
-          <div className="mt-8">
-            <LedgerLegend dark />
-          </div>
+          <MonthHistory h={h} bills={s.bills} compact />
         </div>
         <div className="stack-sm" style={{ alignItems: 'stretch' }}>
           {s.balance > 0 && (

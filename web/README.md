@@ -70,6 +70,12 @@ Never commit values. In Coolify they live on the app (and shared variables of th
 | `DEMO_PASSWORD=… bun scripts/demo-accounts.ts` | Staging only: passwords for the seeded demo logins |
 | `RESEND_API_KEY=… bun scripts/mail-smoke.ts` | Sends one test email twice with the same idempotency key; passes when Resend returns the same email id |
 
+## Resident monthly history
+
+Select a month from the **Home** ledger or open **Dues & receipts → Monthly history** for older years. Each month shows your dues balance, payments and printable receipts (including archived receipts), bookings, equipment and activity.
+
+If a payment is missing or the balance looks wrong, select **Ask the HOA to review dues**. The billing month goes with your message to the HOA feedback inbox. Include the payment date, amount, method and transaction reference if available. Check **Feedback & reports → My submissions** for the HOA's reply. Sending a review does not change the ledger.
+
 ## Officer homeowner history
 
 Open **Homeowners** → a homeowner profile → **Dues ledger** and select a past or current month. The drawer shows dues and receipts by covered month, facility reservations and equipment by scheduled date, and other activity by the date it was recorded. A month can have bookings or activity even when no dues were billed.
