@@ -70,6 +70,10 @@ Never commit values. In Coolify they live on the app (and shared variables of th
 | `DEMO_PASSWORD=… bun scripts/demo-accounts.ts` | Staging only: passwords for the seeded demo logins |
 | `RESEND_API_KEY=… bun scripts/mail-smoke.ts` | Sends one test email twice with the same idempotency key; passes when Resend returns the same email id |
 
+## Officer homeowner history
+
+Open **Homeowners** → a homeowner profile → **Dues ledger** and select a past or current month. The drawer shows dues and receipts by covered month, facility reservations and equipment by scheduled date, and other activity by the date it was recorded. A month can have bookings or activity even when no dues were billed.
+
 ## Dues demo
 
 Use `mcsantos` on staging with the privately shared demo password. In **Dues & receipts**:

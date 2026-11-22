@@ -61,14 +61,15 @@ export function StreetBoard({ db }: { db: Db }) {
 const BILL_LABEL: Record<Bill['status'], string> = { paid: 'Paid', partial: 'Partly paid', unpaid: 'Unpaid', due: 'Due', exempt: 'Exempt' };
 
 /** Month-by-month dues ledger, one row per year. */
-export function MonthLedger({ bills, years, compact }: { bills: Bill[]; years?: number; compact?: boolean }) {
+export function MonthLedger({ bills, years, compact, startYear, onSelect }: { bills: Bill[]; years?: number; compact?: boolean; startYear?: number; onSelect?: (period: string) => void }) {
   const byPeriod = new Map(bills.map((b) => [b.period, b]));
   const curYear = Number(CUR.slice(0, 4));
-  const firstYear = bills.length ? Number(bills[0].period.slice(0, 4)) : curYear;
+  const billYear = bills.length ? Number(bills[0].period.slice(0, 4)) : curYear;
+  const firstYear = Math.min(billYear, startYear ?? curYear);
   const ys: number[] = [];
   for (let y = years ? curYear - years + 1 : firstYear; y <= curYear; y++) ys.push(y);
   return (
-    <div className="ledger">
+    <div className={onSelect ? 'ledger ledger--interactive' : 'ledger'}>
       {ys.map((y) => (
         <div className="ledger-year" key={y} style={compact ? { gridTemplateColumns: '1fr' } : undefined}>
           {!compact && <span>{y}</span>}
@@ -78,6 +79,15 @@ export function MonthLedger({ bills, years, compact }: { bills: Bill[]; years?: 
               const b = byPeriod.get(p);
               const cls = b ? `mtile mtile--${b.status}` : 'mtile mtile--none';
               const text = b ? `${fmtPeriodLong(p)}: ${BILL_LABEL[b.status]}${b.remaining && b.status !== 'exempt' ? `, ${peso(b.remaining)} open` : ''}` : `${fmtPeriodLong(p)}: ${p > CUR ? 'not yet billed' : 'not billed'}`;
+              if (onSelect && p <= CUR) {
+                return (
+                  <li key={p}>
+                    <button type="button" className={cls} title={text} aria-label={`View history for ${text}`} aria-haspopup="dialog" onClick={(event) => { event.currentTarget.focus(); onSelect(p); }}>
+                      {monthShort(p)}
+                    </button>
+                  </li>
+                );
+              }
               return (
                 <li key={p} className={cls} title={text} aria-label={text}>
                   {monthShort(p)}

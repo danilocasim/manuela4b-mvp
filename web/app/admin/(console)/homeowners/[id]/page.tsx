@@ -8,7 +8,6 @@ import { ConfirmDialog, Dialog } from '@/components/dialog';
 import { Icon } from '@/components/icons';
 import { IdDocument } from '@/components/id-doc';
 import { ReceiptDialog } from '@/components/receipt';
-import { LedgerLegend, MonthLedger } from '@/components/tiles';
 import { useToast } from '@/components/toast';
 import { Avatar, CopyButton, Crumbs, Empty, Field, Menu, MethodBadge, Notice, StatusPill } from '@/components/ui';
 import { archiveHomeowner, resetTempPassword, setHomeownerStatus } from '@/lib/actions/admin';
@@ -18,6 +17,7 @@ import { CUR } from '@/lib/dates';
 import { addressOf, dueFor, homeowner, nextRate, standing, timeline } from '@/lib/domain';
 import { METHOD_LABEL, fmtDate, fmtPeriod, fmtPeriodLong, fmtRelative, peso, plural } from '@/lib/format';
 import type { Homeowner, Ownership, Person } from '@/lib/types';
+import { MonthHistory } from './month-history';
 
 type Modal = { kind: 'record' } | { kind: 'remind' } | { kind: 'status' } | { kind: 'archive' } | { kind: 'reset' } | { kind: 'household' } | { kind: 'receipt'; id: number } | { kind: 'edit'; id: number } | null;
 
@@ -32,7 +32,7 @@ export default function HomeownerProfile() {
   const h = homeowner(db, Number(id));
   const s = useMemo(() => (h ? standing(db, h) : null), [db, h]);
   const pays = useMemo(() => (h ? db.payments.filter((p) => p.homeownerId === h.id).sort((a, b) => ((b.paidAt ?? '9') + b.time).localeCompare((a.paidAt ?? '9') + a.time)) : []), [db, h]);
-  const tl = useMemo(() => (h ? timeline(db, h).slice(0, 6) : []), [db, h]);
+  const tl = useMemo(() => (h ? timeline(db, h) : []), [db, h]);
 
   if (!h || !s)
     return (
@@ -150,16 +150,7 @@ export default function HomeownerProfile() {
         </div>
       </section>
 
-      <section className="card mt-16">
-        <div className="card-head">
-          <div>
-            <h2 className="card-title">Dues ledger</h2>
-            <p className="card-sub">Each tile is one billed month. Partial payments count toward the month they cover.</p>
-          </div>
-          <LedgerLegend />
-        </div>
-        <div className="card-body">{s.bills.length ? <MonthLedger bills={s.bills} /> : <p className="muted">Not billed yet.</p>}</div>
-      </section>
+      <MonthHistory key={h.id} h={h} bills={s.bills} payments={pays} activity={tl} />
 
       <div className="grid-2 mt-16">
         <section className="card">
@@ -210,7 +201,7 @@ export default function HomeownerProfile() {
           </div>
           <div className="card-body--tight">
             <ol className="timeline">
-              {tl.map((t) => (
+              {tl.slice(0, 6).map((t) => (
                 <li key={t.id} className="tl-item">
                   <span className={`tl-icon tl-icon--${t.kind}`}>
                     <Icon name={t.icon as 'wallet'} />

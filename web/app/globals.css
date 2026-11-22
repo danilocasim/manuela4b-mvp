@@ -2044,6 +2044,34 @@ a.tile:focus-visible {
   color: var(--faint);
   box-shadow: inset 0 0 0 1px var(--line);
 }
+button.mtile {
+  width: 100%;
+  border: 0;
+  padding: 0;
+}
+button.mtile--none {
+  color: var(--muted);
+}
+button.mtile:hover {
+  filter: brightness(0.92);
+}
+.month-history h3 {
+  font-size: 14px;
+}
+.month-history > section + section {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 16px;
+}
+.month-history .list-item {
+  padding-inline: 0;
+}
+.month-history .dl {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.month-history .li-main :is(strong, small) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 
 /* hour tiles (reservations) */
 .hours {
@@ -4280,6 +4308,9 @@ dialog.drawer .modal-foot {
     height: 30px;
     font-size: 11.5px;
   }
+  .ledger--interactive .mtile {
+    height: 44px;
+  }
   /* Two rows of six keep "Jan"–"Dec" legible on narrow screens. */
   .ledger-months {
     grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -4536,7 +4567,7 @@ dialog.drawer .modal-foot {
   .applied {
     border-radius: var(--r-lg);
   }
-  body.is-printing-dialog > *:not(dialog[open]) {
+  body.is-printing-dialog > *:not(dialog[open]:has(.receipt-sheet)) {
     display: none !important;
   }
   body.is-printing-dialog .app {
