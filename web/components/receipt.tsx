@@ -60,11 +60,12 @@ export function ReceiptDialog({ source, onClose }: { source: ReceiptSource; onCl
         method: METHOD_LABEL[r.method],
         reference: r.ref,
         forLine: `${facility(r.facility).name} reservation — ${fmtDate(r.date)}, ${fmtTimeRange(r.start, r.end)}`,
-        collector: 'sample' in source ? 'HOA demo' : 'Online payment via PayMongo',
+        collector: 'sample' in source ? 'Online payment' : 'Online payment via PayMongo',
       };
   }
 
-  const demo = 'sample' in source || (data?.no.startsWith('DEMO-') ?? false);
+  const preview = 'sample' in source;
+  const demo = preview || (data?.no.startsWith('DEMO-') ?? false);
 
   const print = () => {
     document.body.classList.add('is-printing-dialog');
@@ -78,7 +79,7 @@ export function ReceiptDialog({ source, onClose }: { source: ReceiptSource; onCl
 
   return (
     <Dialog
-      title={demo ? 'Sample receipt' : 'Official receipt'}
+      title={preview ? 'Receipt preview' : demo ? 'Sample receipt' : 'Official receipt'}
       description={data ? `${data.no} · ${fmtDate(data.date)}` : undefined}
       onClose={onClose}
       size="lg"
@@ -117,7 +118,7 @@ export function ReceiptDialog({ source, onClose }: { source: ReceiptSource; onCl
                   <LogoMark />
                   <div>
                     <h3>Manuela 4B Homeowners Association</h3>
-                    <p className="small muted">{demo ? 'Demonstration only · Not proof of payment' : 'Manuela 4B Subdivision · Official receipt'}</p>
+                    <p className="small muted">{demo ? `${preview ? 'Staging preview' : 'Demonstration only'} · Not proof of payment` : 'Manuela 4B Subdivision · Official receipt'}</p>
                   </div>
                 </div>
                 <div className="receipt-no">

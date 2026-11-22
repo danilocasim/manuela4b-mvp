@@ -5,7 +5,7 @@ import { Dialog } from '@/components/dialog';
 import { Icon, type IconName } from '@/components/icons';
 import { ReceiptDialog, type ReceiptSource } from '@/components/receipt';
 import { LedgerLegend, MonthLedger } from '@/components/tiles';
-import { MethodBadge, Notice, StatusPill } from '@/components/ui';
+import { MethodBadge, Pill, StatusPill } from '@/components/ui';
 import { useData } from '@/lib/data/provider';
 import { CUR } from '@/lib/dates';
 import { eqItemsLabel, facility, type Bill, type TimelineItem } from '@/lib/domain';
@@ -33,7 +33,6 @@ export function MonthHistory({ h, bills, payments, activity, sample }: { h: Home
         <div>
           <h2 className="card-title">Dues ledger</h2>
           <p className="card-sub">Select a month to see dues, payments, bookings and activity. Tile colors show dues status.</p>
-          {sample && <p className="card-sub">{fmtPeriodLong(sample.bill.period)} includes a sample preview.</p>}
         </div>
         <LedgerLegend />
       </div>
@@ -77,13 +76,11 @@ function HistoryDrawer({ period, name, bill, payments, spaces, equipment, activi
       <Dialog title={`${fmtPeriodLong(period)} history`} description={name} drawer onClose={onClose}>
         <div className="month-history stack">
           {sample && (
-            <div className="stack-sm">
-              {showingSample && <Notice tone="warn" icon="info"><strong>Sample data</strong> · Demonstration only. These records do not affect dues or bookings.</Notice>}
-              <div>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowSample(!showingSample)}>
-                  {showingSample ? 'Show recorded history' : 'Show sample data'}
-                </button>
-              </div>
+            <div className="row row-wrap row-between">
+              {showingSample && <Pill tone="neutral">Staging preview</Pill>}
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowSample(!showingSample)}>
+                {showingSample ? 'Show recorded history' : 'Preview September history'}
+              </button>
             </div>
           )}
           <section className="stack-sm">
