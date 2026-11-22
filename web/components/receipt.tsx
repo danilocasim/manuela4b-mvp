@@ -4,11 +4,15 @@ import { useState } from 'react';
 import { addressOf, facility, homeowner } from '@/lib/domain';
 import { METHOD_LABEL, amountInWords, fmtDate, fmtPeriodLong, fmtTimeRange, peso2 } from '@/lib/format';
 import { useData } from '@/lib/data/provider';
+import type { Payment, Reservation } from '@/lib/types';
 import { Dialog } from './dialog';
 import { Icon, LogoMark } from './icons';
 import { Segmented } from './ui';
 
-export type ReceiptSource = { kind: 'dues' | 'facility'; id: number };
+export type ReceiptSource =
+  | { kind: 'dues' | 'facility'; id: number }
+  | { kind: 'dues'; sample: Payment }
+  | { kind: 'facility'; sample: Reservation };
 
 interface ReceiptData {
   no: string;
@@ -28,7 +32,7 @@ export function ReceiptDialog({ source, onClose }: { source: ReceiptSource; onCl
   const [copies, setCopies] = useState<'1' | '2'>('1');
   let data: ReceiptData | null = null;
   if (source.kind === 'dues') {
-    const p = db.payments.find((x) => x.id === source.id);
+    const p = 'sample' in source ? source.sample : db.payments.find((x) => x.id === source.id);
     const h = p && homeowner(db, p.homeownerId);
     if (p && h && p.paidAt)
       data = {
@@ -44,7 +48,7 @@ export function ReceiptDialog({ source, onClose }: { source: ReceiptSource; onCl
         collector: p.source === 'admin' ? p.collector : 'Online payment via PayMongo',
       };
   } else {
-    const r = db.reservations.find((x) => x.id === source.id);
+    const r = 'sample' in source ? source.sample : db.reservations.find((x) => x.id === source.id);
     const h = r && homeowner(db, r.homeownerId);
     if (r && h && r.paidAt)
       data = {
@@ -56,11 +60,11 @@ export function ReceiptDialog({ source, onClose }: { source: ReceiptSource; onCl
         method: METHOD_LABEL[r.method],
         reference: r.ref,
         forLine: `${facility(r.facility).name} reservation — ${fmtDate(r.date)}, ${fmtTimeRange(r.start, r.end)}`,
-        collector: 'Online payment via PayMongo',
+        collector: 'sample' in source ? 'HOA demo' : 'Online payment via PayMongo',
       };
   }
 
-  const demo = data?.no.startsWith('DEMO-') ?? false;
+  const demo = 'sample' in source || (data?.no.startsWith('DEMO-') ?? false);
 
   const print = () => {
     document.body.classList.add('is-printing-dialog');

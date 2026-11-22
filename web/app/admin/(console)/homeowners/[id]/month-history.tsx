@@ -5,15 +5,16 @@ import { Dialog } from '@/components/dialog';
 import { Icon, type IconName } from '@/components/icons';
 import { ReceiptDialog, type ReceiptSource } from '@/components/receipt';
 import { LedgerLegend, MonthLedger } from '@/components/tiles';
-import { MethodBadge, StatusPill } from '@/components/ui';
+import { MethodBadge, Notice, StatusPill } from '@/components/ui';
 import { useData } from '@/lib/data/provider';
 import { CUR } from '@/lib/dates';
 import { eqItemsLabel, facility, type Bill, type TimelineItem } from '@/lib/domain';
 import { METHOD_LABEL, fmtDate, fmtPeriodLong, fmtStamp, fmtTimeRange, peso } from '@/lib/format';
 import type { EqBooking, Homeowner, Payment, Reservation } from '@/lib/types';
+import type { MonthHistorySample } from './month-history-sample';
 
 /** Read-only month drill-down on the officer's homeowner profile. */
-export function MonthHistory({ h, bills, payments, activity }: { h: Homeowner; bills: Bill[]; payments: Payment[]; activity: TimelineItem[] }) {
+export function MonthHistory({ h, bills, payments, activity, sample }: { h: Homeowner; bills: Bill[]; payments: Payment[]; activity: TimelineItem[]; sample?: MonthHistorySample }) {
   const { db } = useData();
   const [period, setPeriod] = useState<string | null>(null);
   const { spaces, equipment, startYear } = useMemo(() => {
@@ -32,18 +33,19 @@ export function MonthHistory({ h, bills, payments, activity }: { h: Homeowner; b
         <div>
           <h2 className="card-title">Dues ledger</h2>
           <p className="card-sub">Select a month to see dues, payments, bookings and activity. Tile colors show dues status.</p>
+          {sample && <p className="card-sub">{fmtPeriodLong(sample.bill.period)} includes a sample preview.</p>}
         </div>
         <LedgerLegend />
       </div>
       <div className="card-body">
         <MonthLedger bills={bills} startYear={startYear} onSelect={setPeriod} />
       </div>
-      {period && <HistoryDrawer period={period} name={h.name} bill={bills.find((b) => b.period === period)} payments={payments} spaces={spaces} equipment={equipment} activity={activity} onClose={() => setPeriod(null)} />}
+      {period && <HistoryDrawer period={period} name={h.name} bill={bills.find((b) => b.period === period)} payments={payments} spaces={spaces} equipment={equipment} activity={activity} sample={sample?.bill.period === period ? sample : undefined} onClose={() => setPeriod(null)} />}
     </section>
   );
 }
 
-function HistoryDrawer({ period, name, bill, payments, spaces, equipment, activity, onClose }: {
+function HistoryDrawer({ period, name, bill, payments, spaces, equipment, activity, sample, onClose }: {
   period: string;
   name: string;
   bill: Bill | undefined;
@@ -51,29 +53,49 @@ function HistoryDrawer({ period, name, bill, payments, spaces, equipment, activi
   spaces: Reservation[];
   equipment: EqBooking[];
   activity: TimelineItem[];
+  sample?: MonthHistorySample;
   onClose: () => void;
 }) {
   const [receipt, setReceipt] = useState<ReceiptSource | null>(null);
-  const duesPayments = payments.filter((p) => p.period === period);
-  const coveredIds = new Set(duesPayments.map((p) => p.id));
-  const reservations = spaces.filter((r) => r.date.startsWith(period)).sort((a, b) => b.date.localeCompare(a.date) || b.start - a.start);
-  const rentals = equipment.filter((b) => b.start.slice(0, 7) <= period && b.end.slice(0, 7) >= period).sort((a, b) => b.start.localeCompare(a.start));
-  const events = activity.filter((t) => t.at.startsWith(period) && t.kind !== 'booking' && (t.paymentId === undefined || !coveredIds.has(t.paymentId)));
+  const [showSample, setShowSample] = useState<boolean | null>(null);
+  const applied = payments.filter((p) => p.period === period);
+  const coveredIds = new Set(applied.map((p) => p.id));
+  const booked = spaces.filter((r) => r.date.startsWith(period)).sort((a, b) => b.date.localeCompare(a.date) || b.start - a.start);
+  const borrowed = equipment.filter((b) => b.start.slice(0, 7) <= period && b.end.slice(0, 7) >= period).sort((a, b) => b.start.localeCompare(a.start));
+  const recordedEvents = activity.filter((t) => t.at.startsWith(period) && t.kind !== 'booking' && (t.paymentId === undefined || !coveredIds.has(t.paymentId)));
+  const hasHistory = Boolean(bill || applied.length || booked.length || borrowed.length || recordedEvents.length);
+  const showingSample = Boolean(sample && (showSample ?? !hasHistory));
+  const preview = showingSample ? sample : undefined;
+  const shownBill = preview?.bill ?? bill;
+  const duesPayments = preview?.duesPayments ?? applied;
+  const reservations = preview?.reservations ?? booked;
+  const rentals = preview?.rentals ?? borrowed;
+  const events = preview?.events ?? recordedEvents;
 
   return (
     <>
       <Dialog title={`${fmtPeriodLong(period)} history`} description={name} drawer onClose={onClose}>
         <div className="month-history stack">
+          {sample && (
+            <div className="stack-sm">
+              {showingSample && <Notice tone="warn" icon="info"><strong>Sample data</strong> · Demonstration only. These records do not affect dues or bookings.</Notice>}
+              <div>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowSample(!showingSample)}>
+                  {showingSample ? 'Show recorded history' : 'Show sample data'}
+                </button>
+              </div>
+            </div>
+          )}
           <section className="stack-sm">
             <div className="row row-wrap row-between">
               <h3>Monthly dues</h3>
-              {bill && <StatusPill kind="bill" value={bill.status} />}
+              {shownBill && <StatusPill kind="bill" value={shownBill.status} />}
             </div>
-            {bill ? (
+            {shownBill ? (
               <dl className="dl">
-                <dt>Billed</dt><dd className="num">{peso(bill.due)}</dd>
-                <dt>Paid toward month</dt><dd className="num">{peso(bill.paid)}</dd>
-                <dt>Remaining</dt><dd className="num strong">{peso(bill.remaining)}</dd>
+                <dt>Billed</dt><dd className="num">{peso(shownBill.due)}</dd>
+                <dt>Paid toward month</dt><dd className="num">{peso(shownBill.paid)}</dd>
+                <dt>Remaining</dt><dd className="num strong">{peso(shownBill.remaining)}</dd>
               </dl>
             ) : <p className="small muted">No dues billed for this month.</p>}
           </section>
@@ -87,7 +109,7 @@ function HistoryDrawer({ period, name, bill, payments, spaces, equipment, activi
                       <strong>{peso(p.amount)} {p.archived && <span className="tag">archived</span>}</strong>
                       <small>{p.status === 'paid' ? `${fmtDate(p.paidAt)} · ${p.receipt}` : 'Checkout not confirmed'} · <MethodBadge method={p.method} label={METHOD_LABEL[p.method]} /></small>
                     </span>
-                    {p.status === 'paid' && p.paidAt && <ReceiptButton no={p.receipt} onClick={() => setReceipt({ kind: 'dues', id: p.id })} />}
+                    {p.status === 'paid' && p.paidAt && <ReceiptButton no={p.receipt} onClick={() => setReceipt(showingSample ? { kind: 'dues', sample: p } : { kind: 'dues', id: p.id })} />}
                   </li>
                 ))}
               </ul>
@@ -105,7 +127,7 @@ function HistoryDrawer({ period, name, bill, payments, spaces, equipment, activi
                       <small>{peso(r.paid)} paid of {peso(r.total)}</small>
                       <StatusPill kind="res" value={r.status} />
                     </div>
-                    {r.paidAt && r.receipt && <ReceiptButton no={r.receipt} onClick={() => setReceipt({ kind: 'facility', id: r.id })} />}
+                    {r.paidAt && r.receipt && <ReceiptButton no={r.receipt} onClick={() => setReceipt(showingSample ? { kind: 'facility', sample: r } : { kind: 'facility', id: r.id })} />}
                   </li>
                 ))}
                 {rentals.map((b) => (

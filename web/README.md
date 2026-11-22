@@ -74,6 +74,8 @@ Never commit values. In Coolify they live on the app (and shared variables of th
 
 Open **Homeowners** → a homeowner profile → **Dues ledger** and select a past or current month. The drawer shows dues and receipts by covered month, facility reservations and equipment by scheduled date, and other activity by the date it was recorded. A month can have bookings or activity even when no dues were billed.
 
+On the self-hosted staging app, open **Kevin Bautista → September 2026** to preview sample dues, receipts, reservations, equipment and activity. The preview uses display-only data; it does not add charges, bookings or ledger records. Use **Show recorded history** to return to actual records.
+
 ## Dues demo
 
 Use `mcsantos` on staging with the privately shared demo password. In **Dues & receipts**:
