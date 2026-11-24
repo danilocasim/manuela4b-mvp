@@ -13,7 +13,7 @@ import { CUR, TODAY, diffDays } from '@/lib/dates';
 import { addressOf } from '@/lib/domain';
 import { fmtDate, fmtPeriodLong, plural } from '@/lib/format';
 
-/** A06 — oldest-first verification queue with gated ID preview. */
+/** A06 — oldest-first application review queue with gated ID preview. */
 export default function Applications() {
   const { db } = useData();
   const { run } = useAction();
@@ -30,7 +30,7 @@ export default function Applications() {
         <PageHead eyebrow="Households" title="Applications" />
         <section className="card">
           <Empty icon="userCheck" title="All caught up">
-            No applications are waiting for verification.
+            No applications are waiting for review.
           </Empty>
         </section>
       </div>
@@ -40,7 +40,7 @@ export default function Applications() {
 
   return (
     <div className="page">
-      <PageHead eyebrow="Households" title="Applications" lede={`${plural(queue.length, 'application')} waiting · oldest first. Verifying activates the account and starts billing this month.`} />
+      <PageHead eyebrow="Households" title="Applications" lede={`${plural(queue.length, 'application')} waiting · oldest first. Accepting activates the account and starts billing this month.`} />
       <div className="master-detail">
         <section className="card md-list" aria-label="Waiting applications">
           {queue.map((h) => (
@@ -71,7 +71,7 @@ export default function Applications() {
               </div>
             </div>
             <button type="button" className="btn btn-primary" onClick={() => setConfirm(true)}>
-              <Icon name="userCheck" /> Verify & accept
+              <Icon name="userCheck" /> Accept
             </button>
           </div>
           <div className="card-body stack-lg">
@@ -113,8 +113,8 @@ export default function Applications() {
       </div>
       {confirm && (
         <ConfirmDialog
-          title={`Verify ${sel.name}?`}
-          confirmLabel="Verify & accept"
+          title={`Accept ${sel.name}'s application?`}
+          confirmLabel="Accept"
           onClose={() => setConfirm(false)}
           body={
             <>
@@ -126,7 +126,7 @@ export default function Applications() {
           }
           onConfirm={async () => {
             if (!(await run(() => approveApplication(sel.id)))) return;
-            toast(`${sel.name} verified and activated`, { action: { label: 'Open profile', href: `/admin/homeowners/${sel.id}` } });
+            toast(`${sel.name}'s application accepted`, { action: { label: 'Open profile', href: `/admin/homeowners/${sel.id}` } });
             setSelId(null);
           }}
         />
